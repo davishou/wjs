@@ -12,7 +12,7 @@
   };
   // link：可以先到現有頁面看的（view id、按鈕字）
   const APPS = [
-    { id: 'inv', name: '庫存系統', short: '庫存', color: '#2F9E5B', deep: '#1d6b3c', desc: '每個款號、尺寸、顏色現在還有多少，什麼時候該補貨、哪些放太久。', items: [
+    { id: 'inv', live: true, name: '庫存系統', short: '庫存', color: '#2F9E5B', deep: '#1d6b3c', desc: '每個款號、尺寸、顏色現在還有多少，什麼時候該補貨、哪些放太久。', items: [
       { t: '即時庫存', d: '依款號 × 尺寸 × 顏色看現在的庫存件數、庫存金額（用進貨成本算）。', need: '期初庫存（盤點一次）＋之後每天的進貨、出貨、退貨。', link: ['buyP', '先看進貨 − 賣出（粗估）'] },
       { t: '進銷存對照', d: '每月進了多少、賣了多少、退了多少、剩多少，一張表對起來。', need: '進貨分析、銷售分析現有的資料就夠做粗估；要準確需要期初庫存。', link: ['buyP', '去進貨分析的商品頁'] },
       { t: '安全庫存與補貨提醒', d: '依最近幾個月的賣出速度，算出每個款號還能賣幾天，快沒貨時提醒下單。', need: '即時庫存、每個款號的叫貨天數（工廠交期）。' },
@@ -94,8 +94,8 @@
         ['批號', '同一款不同批布料可能有色差，出貨盡量同批。'],
       ] },
       { t: '建議的順序', items: [
-        ['1. 庫存', '進貨、銷售資料都在了，只差盤點當起點（正在規劃）。'],
-        ['2. CRM 客戶資料卡和信用額度', '銷售、應收資料都在（正在規劃）。'],
+        ['1. 庫存（已啟用）', '即時庫存、進銷存、補貨提醒、庫齡與滯銷、盤點都做好了；盤點一款就準一款。'],
+        ['2. CRM 信用額度（已啟用）、客戶資料卡', '信用額度在應收實收帳款裡；客戶資料卡還要聯絡人等資料。'],
         ['3. 應付帳款和損益', '需要確認進貨表的付款欄位、每月費用。'],
         ['4. 薪資打卡、WMS 條碼揀貨', '要買設備、改流程，比較大。'],
         ['隨時可以開始：KM', '先把 SOP 寫下來就有用。'],
@@ -107,7 +107,7 @@
 
   // 主選單右邊的小方塊
   function miniTiles(esc) {
-    return APPS.map((a) => `<a class="mini-app${a.gold ? ' gold' : ''}" href="#${a.id}" data-go="${a.id}" style="--pa:${a.color};--pa-deep:${a.deep}"><span class="mini-ic">${ic(a.id)}</span><span class="mini-t"><b><span class="mt-l">${esc(a.name)}</span><span class="mt-s">${esc(a.short)}</span></b><small>${a.gold ? '公司藍圖' : '規劃中'}</small></span></a>`).join('');
+    return APPS.map((a) => `<a class="mini-app${a.gold ? ' gold' : ''}" href="#${a.id}" data-go="${a.id}" style="--pa:${a.color};--pa-deep:${a.deep}"><span class="mini-ic">${ic(a.id)}</span><span class="mini-t"><b><span class="mt-l">${esc(a.name)}</span><span class="mt-s">${esc(a.short)}</span></b><small>${a.gold ? '公司藍圖' : a.live ? '已啟用' : '規劃中'}</small></span></a>`).join('');
   }
   function render(view, X) {
     const a = BY[view]; if (!a) return;

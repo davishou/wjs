@@ -1222,3 +1222,14 @@ body.plan-app main { --primary: var(--pa-deep); }
 .goal-item { display: flex; flex-direction: column; gap: 3px; padding: 8px 0 8px 12px; border-left: 3px solid var(--pa); }
 .goal-item span { color: var(--ink-2); line-height: 1.55; font-size: .92rem; }
 @media (max-width: 760px) { .mini-app.gold { margin-top: 0; border-top: 0; padding-top: 6px; } .mini-apps #homeMini { grid-template-columns: repeat(3, 1fr); } }
+/* 庫存系統（2026-11-26） */
+.inv-tabs { margin: 0 0 14px; flex-wrap: wrap; }
+.inv-tabs button.on { background: var(--pa, var(--primary)); color: #fff; }
+.num-in { width: 7em; text-align: right; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }
+.inv-grid th:first-child, .inv-grid tbody th { text-align: left; white-space: nowrap; }
+.inv-grid td { vertical-align: top; }
+.ic-cell { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.ic-cell input { width: 5.5em; text-align: right; padding: 5px 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 16px; }
+#creditBody td small.muted, #view-inv td small.muted:not(.inline) { display: block; font-size: .78rem; }
+.cr-in.man { border-color: var(--ar-y, #e0a800); background: color-mix(in srgb, var(--ar-y, #e0a800) 12%, var(--surface)); }
+@media (max-width: 760px) { .inv-tabs { display: flex; } .inv-tabs button { flex: 1 1 30%; padding: 8px 4px; } }

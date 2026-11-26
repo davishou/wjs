@@ -89,7 +89,7 @@
             const qty = dozen ? pick([0.5, 1, 1, 2, 3]) : ri(1, 24);
             const costRate = st.cost + (y === 115 ? 0.025 : 0); // 115 年成本變高，總毛利率下降
             const row = { ord, cat: st.cat, sku: skuOf(st), color: wpick(COLORS[0], COLORS[1]), unit: dozen ? '打' : '件', cust: c.id, cname: c.name, rep: c.rep,
-              cost: Math.round(price * costRate * 10) / 10, price, qty, unitn: dozen ? 2 : 1, amt: Math.round(price * qty * 10) / 10, date };
+              cost: Math.round(price * costRate * 10) / 10, price, qty, unitn: dozen ? 2 : 1, amt: Math.round(price * qty * 10) / 10, date, _st: st };
             sales.push(row);
             // 退貨：約 4%，115 年稍微多一點
             if (R() < (y === 115 ? 0.055 : 0.038)) {
@@ -109,7 +109,7 @@
       meta: {
         cat: { map: Object.fromEntries(CATS.filter((c) => c[1]).map((c) => [c[0], [c[1], c[2]]])), file: '示範用分類表', rows: CATS.length - 1, at: new Date().toISOString() },
         fixedCost: 300000, ar: { amount: 2600000, ym: 11509 },
-        buy: buildBuy(),
+        buy: buildBuy(sales),
       },
       str: {}, num: {}, src: Uint8Array.from(src),
     };
@@ -120,37 +120,44 @@
 
   // 示範的廠商進貨（JMSINC）／退回廠商（JMSIBK）：6 家虛構的工廠，每家負責幾個類別；115 年起有幾款進貨成本變貴
   const VENDS = [['F01', '晨星織造'], ['F02', '和風針織'], ['F03', '永綿紡織'], ['F05', '巧手車縫'], ['F08', '南光成衣'], ['F12', '大千貿易']];
-  function buildBuy() {
+  // 依示範的銷售量進貨（2026-11-26 改，庫存系統才合理）：每個月月初進「下個月大約要賣的量」，第一個月多進兩個月份當作起始庫存
+  function buildBuy(sales) {
     const rows = []; let seq = 0, bseq = 0;
     const vendOf = (st) => VENDS[st.ci % VENDS.length];
     const up = new Set(STYLES.filter((s, i) => i % 7 === 3).map((s) => s.base));
-    for (let y = 113; y <= 115; y++) {
-      for (let m = 1; m <= (y === 115 ? 9 : 12); m++) {
-        const ym = y * 100 + m;
-        for (const [vc, vn] of VENDS) {
-          const mine = STYLES.filter((s) => vendOf(s)[0] === vc);
-          if (!mine.length) continue;
-          const nOrd = R() < 0.25 ? 0 : ri(1, 3);
-          for (let o = 0; o < nOrd; o++) {
-            const ord = `${ym}${String(++seq).padStart(4, '0')}`, date = ym * 100 + ri(1, 28);
-            const lines = ri(2, 6);
-            for (let l = 0; l < lines; l++) {
-              const st = wpick(mine, mine.map((s) => s.pop));
-              const dozen = st.big !== '百貨' && R() < 0.7;
-              const per = Math.round(st.price * st.cost * 0.8 * (y === 115 && up.has(st.base) ? 1.08 : 1) * 10) / 10; // 每件成本
-              const qty = dozen ? ri(5, 60) : ri(20, 300);
-              const cost = dozen ? Math.round(per * 12) : per;
-              rows.push({ src: 0, ord, ln: String(l + 1).padStart(2, '0'), cat: st.cat, sku: skuOf(st), color: wpick(COLORS[0], COLORS[1]), unit: dozen ? '打' : '件', vend: vc, vname: vn,
-                tran: dozen ? 12 : 1, price: 0, cost, qty, unitn: dozen ? 2 : 1, amt: Math.round(cost * qty), tot: 0, pay: 0, date });
-              if (R() < 0.05) { // 退回廠商（瑕疵）
-                const q = Math.max(1, Math.round(qty * 0.1));
-                rows.push({ ...rows[rows.length - 1], src: 1, ord: `${ym}9${String(++bseq).padStart(3, '0')}`, ln: '01', qty: q, amt: Math.round(cost * q), date: Math.min(ym * 100 + 28, date + ri(3, 15)) });
-              }
+    const need = new Map(); // ym → Map(sku|color → { st, sku, color, pcs })
+    for (const r of sales) {
+      const ym = Math.floor(r.date / 100); let m = need.get(ym); if (!m) need.set(ym, (m = new Map()));
+      const k = r.sku + '|' + r.color; let a = m.get(k); if (!a) m.set(k, (a = { st: r._st, sku: r.sku, color: r.color, pcs: 0 }));
+      a.pcs += r.unitn === 2 ? r.qty * 12 : r.qty;
+    }
+    const yms = [...need.keys()].sort((a, b) => a - b);
+    yms.forEach((ym, yi) => {
+      const y = Math.floor(ym / 100);
+      const want = new Map();
+      for (const j of yi === 0 ? [0, 1, 2] : [1]) for (const [k, a] of need.get(yms[yi + j]) || []) { const w = want.get(k); if (w) w.pcs += a.pcs; else want.set(k, { ...a }); }
+      for (const [vc, vn] of VENDS) {
+        const mine = [...want.values()].filter((a) => vendOf(a.st)[0] === vc && a.pcs > 0);
+        if (!mine.length) continue;
+        const nOrd = ri(1, 3);
+        for (let o = 0; o < nOrd; o++) {
+          const ord = `${ym}${String(++seq).padStart(4, '0')}`, date = ym * 100 + ri(1, 6) + o * 8;
+          mine.filter((_, i) => i % nOrd === o).forEach((a, l) => {
+            const st = a.st, dozen = st.big !== '百貨';
+            const per = Math.round(st.price * st.cost * 0.8 * (y === 115 && up.has(st.base) ? 1.08 : 1) * 10) / 10; // 每件成本
+            const pcs = a.pcs * (0.62 + R() * 0.3);
+            const qty = dozen ? Math.max(1, Math.ceil(pcs / 12)) : Math.max(6, Math.ceil(pcs));
+            const cost = dozen ? Math.round(per * 12) : per;
+            rows.push({ src: 0, ord, ln: String(l + 1).padStart(2, '0'), cat: st.cat, sku: a.sku, color: a.color, unit: dozen ? '打' : '件', vend: vc, vname: vn,
+              tran: dozen ? 12 : 1, price: 0, cost, qty, unitn: dozen ? 2 : 1, amt: Math.round(cost * qty), tot: 0, pay: 0, date });
+            if (R() < 0.04) { // 退回廠商（瑕疵）
+              const q = Math.max(1, Math.round(qty * 0.1));
+              rows.push({ ...rows[rows.length - 1], src: 1, ord: `${ym}9${String(++bseq).padStart(3, '0')}`, ln: '01', qty: q, amt: Math.round(cost * q), date: Math.min(ym * 100 + 28, date + ri(3, 15)) });
             }
-          }
+          });
         }
       }
-    }
+    });
     rows.sort((a, b) => a.src - b.src || (a.ord < b.ord ? -1 : 1));
     const K = ['ord', 'ln', 'cat', 'sku', 'color', 'unit', 'vend', 'vname', 'tran', 'price', 'cost', 'qty', 'unitn', 'amt', 'tot', 'pay', 'date'];
     const cols = {}; K.forEach((k) => { cols[k] = rows.map((r) => r[k]); });

@@ -5,7 +5,7 @@
 需要：pip install playwright msoffcrypto-tool && python -m playwright install chromium
 截圖存在 tests/fixtures/shots/。測試只用假資料，不要放真的總表。
 """
-import asyncio, os, sys, threading, functools, http.server, socketserver
+import json, asyncio, os, sys, threading, functools, http.server, socketserver
 from playwright.async_api import async_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -153,7 +153,7 @@ async def main():
     await page.wait_for_selector('#lock[hidden]', state='attached')
     ok(await page.evaluate('document.body.dataset.view') == 'home', '開鎖後先到主選單')
     ok(await page.locator('#homeMini .mini-app').count() == 6, '主選單右邊有 5 個規劃中的小方塊＋系統目標')
-    for pid, nm in [('inv', '庫存系統'), ('hr', '薪資打卡系統'), ('glb', '全球化版圖計畫'), ('lab', '研發研究專區'), ('mkt', '廣告行銷策畫')]:
+    for pid, nm in [('hr', '薪資打卡系統'), ('glb', '全球化版圖計畫'), ('lab', '研發研究專區'), ('mkt', '廣告行銷策畫')]:
         await page.click(f'#homeMini [data-go={pid}]'); await page.wait_for_selector(f'#view-{pid}:not([hidden]) .plan-card')
         n = await page.locator(f'#view-{pid} .plan-card').count()
         await page.click(f'#view-{pid} .plan-card-h'); await page.wait_for_timeout(100)
@@ -164,9 +164,8 @@ async def main():
     ok(all(k in gt for k in ['ERP', 'KM', 'CRM', 'WMS', '建議的順序']) and await page.locator('#view-goal .goal-item').count() >= 30 and await page.evaluate('document.title') == 'WJ商業系統・系統目標'
        and await page.evaluate("getComputedStyle(document.querySelector('#homeMini [data-go=goal] .mini-ic, #view-goal .plan-ic'), '::after').animationName") == 'goldSweep', '系統目標：金色會閃，ERP／KM／CRM／WMS／建議順序都在')
     await page.click('a[data-view=home]'); await page.wait_for_timeout(150)
-    await page.click('#homeMini [data-go=inv]'); await page.wait_for_selector('#view-inv .plan-card.on .plan-more a[data-go]')  # 剛才點開的細項會記住
-    await page.click('#view-inv .plan-card.on .plan-more a[data-go]')
-    await page.wait_for_timeout(300); ok(await page.evaluate('document.body.dataset.view') == 'buyP', '庫存「即時庫存」的按鈕連到進貨分析的商品頁')
+    await page.click('#homeMini [data-go=inv]'); await page.wait_for_timeout(300)
+    ok('已啟用' in await page.text_content('#homeMini [data-go=inv]') and await page.evaluate('document.title') == 'WJ商業系統・庫存系統' and ('JMSINC' in await page.text_content('#view-inv') or await page.is_visible('#view-inv .inv-tabs')), '庫存系統已啟用（沒有進貨資料時說明要匯入什麼）')
     await page.click('a[data-view=home]'); await page.wait_for_timeout(150)
     await page.click('#homeApps .app-tile.sales'); await page.wait_for_selector('#view-overview:not([hidden])')
     ok('資料到' in await page.text_content('#brandSub'), '開鎖成功，總覽顯示：'+await page.text_content('#brandSub'))
@@ -820,7 +819,7 @@ async def recv_flow(b):
     ok(await pg.is_hidden('.tab-group.g5') and await pg.is_hidden('.tab-group.g1') and await pg.is_visible('.tab-group.g0'), '在主選單：左側只有主選單和設定')
     await pg.screenshot(path=SH + '/39_home.png')
     await pg.click('#homeApps .app-tile.ar'); await pg.wait_for_selector('#rcImport')
-    ok(await pg.locator('.tab-group.g5 a').count() == 2 and await pg.is_visible('.tab-group.g5') and await pg.is_hidden('.tab-group.g1') and await pg.is_hidden('.tab-group.g2'), '進到應收實收帳款：左側只有收款登記、應收分析（和設定），看不到銷售分析的頁面')
+    ok(await pg.locator('.tab-group.g5 a').count() == 3 and await pg.is_visible('.tab-group.g5') and await pg.is_hidden('.tab-group.g1') and await pg.is_hidden('.tab-group.g2'), '進到應收實收帳款：左側只有收款登記、應收分析、信用額度（和設定），看不到銷售分析的頁面')
     ok('rgb(2' in await pg.evaluate("getComputedStyle(document.querySelector('.nav')).backgroundImage") and await pg.evaluate("document.body.dataset.app") == 'ar' and '應收實收帳款' in await pg.text_content('.brand'), '應收實收帳款的側欄是黃色、標題換成應收實收帳款')
     # 匯入有開啟密碼的應收帳款 Excel
     await pg.set_input_files('#rcFile', FX + '/recv_enc.xlsx')
@@ -1093,7 +1092,7 @@ async def recv_phone(b):
     await pg.set_input_files('#rcFile', FX + '/recv.xlsx'); await pg.wait_for_selector('#dlg[open]'); await pg.click('#dlgOk')
     await pg.wait_for_selector('#recvBody .rc-card')
     vis = await pg.evaluate("[...document.querySelectorAll('.tabs a')].filter(a => a.offsetParent).map(a => a.dataset.view)")
-    ok(vis == ['home', 'recv', 'recvA', 'data'], f'手機下面的選單只有：首頁、收款、應收、設定 {vis}')
+    ok(vis == ['home', 'recv', 'recvA', 'credit', 'data'], f'手機下面的選單只有：首頁、收款、應收、額度、設定 {vis}')
     ok(await pg.locator('#recvBody table.recv-t').count() == 0 and await pg.locator('#recvBody .rc-card').count() >= 3, '手機預設用卡片（一位客戶一張），不是寬表格')
     card = pg.locator('#recvBody .rc-card:has-text("2T06")').first
     await card.locator('[data-open]').click(); await pg.wait_for_selector('#recvBody .rc-card.open input[data-k=paid]')
@@ -1301,6 +1300,38 @@ async def demo_mode(b):
     ok(await pg.evaluate('window.__app.E.ds.n') > 10000, '有真正的資料時切換到示範資料')
     await nav(pg, 'dashboard'); await pg.fill('#dbFixed', '123456'); await pg.click('#dbFixedForm button'); await pg.wait_for_timeout(500)
     ok('123,456' in await pg.input_value('#dbFixed') and await pg.evaluate(VAULT_CT) == before, '示範中改固定費用只改畫面，裝置上的資料沒有變')
+    # 庫存系統（示範資料：進貨照銷售量進）
+    await nav(pg, 'inv'); await pg.wait_for_selector('#view-inv .inv-tabs'); await pg.wait_for_timeout(300)
+    iv = await pg.evaluate('window.__inv')
+    ok(iv and iv['q'] > 0 and iv['val'] > 0 and await pg.locator('#ivTable tbody tr').count() >= 10, f'庫存系統：即時庫存 {iv}')
+    for t, w in [('flow', '__invFlow'), ('low', '__invLow'), ('age', '__invAge')]:
+        await pg.click(f'.inv-tabs [data-tab={t}]'); await pg.wait_for_timeout(300)
+        ok(await pg.evaluate(f'window.{w}') is not None and not errs, f'庫存系統：{t} 分頁打得開 ' + str(await pg.evaluate(f'window.{w}')))
+    await pg.click('.inv-tabs [data-tab=flow]'); await pg.wait_for_timeout(300)
+    fl = await pg.evaluate("[...document.querySelectorAll('#ivFlowT tbody tr')].slice(0,2).map(r => [...r.cells].map(c => +c.innerText.replace(/,/g,'')))")
+    ok(len(fl) == 2 and fl[1][7] == fl[0][1] and fl[0][7] == fl[0][1] + fl[0][2] - fl[0][3] - fl[0][4] + fl[0][5] + fl[0][6], '進銷存：月底 = 月初 + 進 − 退回 − 出 + 客退 + 調整，上個月月底 = 這個月月初')
+    await pg.click('.inv-tabs [data-tab=count]'); await pg.wait_for_timeout(200)
+    sty = await pg.evaluate("document.querySelector('#icStyles option').value")
+    await pg.fill('#icStyle', sty); await pg.press('#icStyle', 'Tab'); await pg.wait_for_selector('#icGrid input[data-k]')
+    await pg.fill('#icDate', '115/09/30'); await pg.press('#icDate', 'Tab')
+    k = await pg.locator('#icGrid input[data-k]').first.get_attribute('data-k')
+    await pg.locator('#icGrid input[data-k]').first.fill('7'); await pg.click('#icSave'); await pg.wait_for_timeout(500)
+    q7 = await pg.evaluate(f"window.__app.INV.I.keys.get({json.dumps(k)}).q")
+    ok(q7 == 7 and await pg.locator('#icHist tbody tr').count() == 1 and await pg.evaluate(VAULT_CT) == before, f'盤點：款號 {sty} 一格點到 7 件 → 帳上變 7、多一筆紀錄；示範中不存進裝置')
+    await pg.click('#icHist [data-del]'); await pg.wait_for_timeout(400)
+    ok(await pg.locator('#icHist tbody tr').count() == 0 and not await pg.evaluate('window.__app.meta.inv.counts.length'), '盤點紀錄可以刪除')
+    await pg.click('.inv-tabs [data-tab=set]'); await pg.wait_for_timeout(200)
+    await pg.locator('#ivBody input[data-v]').first.fill('5'); await pg.locator('#ivBody input[data-v]').first.dispatch_event('change'); await pg.wait_for_timeout(300)
+    ok(5 in (await pg.evaluate('Object.values(window.__app.meta.inv.lead)')), '交貨天數：每家工廠分開設定')
+    # 信用額度
+    await nav(pg, 'credit'); await pg.wait_for_timeout(400)
+    cr = await pg.evaluate('window.__credit')
+    ok(cr and cr['n'] > 10 and await pg.evaluate('document.body.dataset.app') == 'ar', f'信用額度：在應收實收帳款裡 {cr}')
+    code = cr['first']['code']
+    inp = pg.locator(f'#crTable .cr-in[data-c="{code}"]'); await inp.fill('999000'); await inp.dispatch_event('change'); await pg.wait_for_timeout(400)
+    ok((await pg.evaluate(f"window.__app.meta.credit[{json.dumps(code)}]")) == 999000 and await pg.evaluate(VAULT_CT) == before, '信用額度可以手動改（示範中不存）')
+    await pg.locator(f'#crTable .cr-in[data-c="{code}"]').fill(''); await pg.locator(f'#crTable .cr-in[data-c="{code}"]').dispatch_event('change'); await pg.wait_for_timeout(400)
+    ok(code not in (await pg.evaluate('window.__app.meta.credit')), '清空額度 → 回到自動算')
     await nav(pg, 'data'); await pg.set_input_files('#fileXlsx', FX + '/plain.xlsx'); await pg.wait_for_timeout(400)
     ok('回到我的資料' in await pg.text_content('#toast') and await pg.evaluate(VAULT_CT) == before, '示範中匯入 Excel 會被擋下，請先回到自己的資料')
     for sel in ('#packExport', '#changePw'):
