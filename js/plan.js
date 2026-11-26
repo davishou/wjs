@@ -53,18 +53,73 @@
       { t: '品牌素材庫', d: '商品照、模特兒照、Logo、文案，統一存放、版本清楚。', need: '素材檔案的存放位置（雲端硬碟）。' },
     ] },
   ];
+  // 系統目標（金色、金屬光澤，2026-11-26 使用者要求）：ERP、KM、CRM、WMS 還需要的項目，和建議的順序
+  I.goal = '<circle cx="12" cy="12" r="9.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="5.8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.2"/><path d="M12 12 20.5 3.5M17.6 3.2l3.2-.3-.3 3.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>';
+  const GOAL = { id: 'goal', name: '系統目標', short: '目標', color: '#C9A227', deep: '#8A6A00', gold: true,
+    desc: '公司要一步一步做到的整套系統：ERP、KM、CRM、WMS 各需要哪些項目，和建議先做哪些。',
+    groups: [
+      { t: 'ERP（整個公司的帳和流程）', items: [
+        ['訂單管理', '客戶下單 → 確認 → 出貨 → 開發票，現在網站只看得到已經出貨的單。'],
+        ['採購單', '向工廠下單、交期追蹤、到貨驗收，對上進貨分析。'],
+        ['應付帳款', '欠工廠多少、何時付、支票開立（JMSINC 的 PAY、TOTBKPAY 可能就是付款紀錄，待確認）。'],
+        ['發票與稅務', '電子發票、營業稅申報（401 報表）。'],
+        ['總帳與損益', '每月損益表；把固定費用、折讓、補價算進去，就有真正的淨毛利。'],
+        ['預算與目標', '每位業務、每區每月的目標，和實際比較。'],
+        ['權限與簽核', '誰能看哪些數字（例如業務只看自己的客戶）、哪些單據要主管核准。'],
+      ] },
+      { t: 'KM（公司知識）', items: [
+        ['作業手冊（SOP）', '出貨、退貨、收款、紅單怎麼做，新人照著做。'],
+        ['商品知識庫', '每個款號的賣點、布料、尺寸建議、常見問題，業務介紹用。'],
+        ['客訴與處理紀錄', '問題、原因、怎麼解決，下次查得到。'],
+        ['教育訓練', '新人訓練、業務話術、產品說明的教材和測驗。'],
+        ['會議紀錄與決策', '老闆們開會決定了什麼、誰負責、何時完成。'],
+        ['合約與文件庫', '客戶、代理、工廠合約，到期前提醒。'],
+      ] },
+      { t: 'CRM（客戶關係）', items: [
+        ['客戶資料卡', '聯絡人、店面地址、門市數、付款條件、信用額度、折率。'],
+        ['拜訪紀錄', '業務每次去看客人聊了什麼、下次何時再去，連到「該來買還沒來的客戶」。'],
+        ['信用額度與風險', '應收太多、付款變慢的客戶自動提醒（額度先用兩個月的平均銷售）。'],
+        ['客戶分級', '依業績、毛利、付款狀況分 A／B／C 級，給不同折扣和服務。'],
+        ['報價與樣品', '給客人的報價單、寄出的樣品追蹤。'],
+        ['客訴與退貨原因', '退貨原因分類（瑕疵、滯銷、尺寸），找出問題款號。'],
+        ['業務交接', '客戶換業務時，歷史紀錄一起交接（總表工具已有業務交接.csv）。'],
+      ] },
+      { t: 'WMS（倉庫，庫存系統以外再加）', items: [
+        ['入庫驗收', '工廠到貨時點數量、抽驗品質，不合格的直接開退回廠商。'],
+        ['儲位管理', '每個款號放哪一區哪一層，揀貨照位置走最短路線。'],
+        ['揀貨與包裝', '依訂單產生揀貨單，掃條碼確認沒揀錯，印出貨單和物流單。'],
+        ['出貨與物流追蹤', '哪家貨運、單號、客人收到了沒。'],
+        ['退貨入庫', '客人退回的貨先檢查，分成可再賣、要整理、報廢。'],
+        ['條碼／標籤', '商品條碼、箱標，是盤點和揀貨的基礎，建議先做。'],
+        ['批號', '同一款不同批布料可能有色差，出貨盡量同批。'],
+      ] },
+      { t: '建議的順序', items: [
+        ['1. 庫存', '進貨、銷售資料都在了，只差盤點當起點（正在規劃）。'],
+        ['2. CRM 客戶資料卡和信用額度', '銷售、應收資料都在（正在規劃）。'],
+        ['3. 應付帳款和損益', '需要確認進貨表的付款欄位、每月費用。'],
+        ['4. 薪資打卡、WMS 條碼揀貨', '要買設備、改流程，比較大。'],
+        ['隨時可以開始：KM', '先把 SOP 寫下來就有用。'],
+      ] },
+    ] };
+  APPS.push(GOAL);
   const BY = Object.fromEntries(APPS.map((a) => [a.id, a]));
   const ic = (id, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[id]}</svg>`;
 
   // 主選單右邊的小方塊
   function miniTiles(esc) {
-    return APPS.map((a) => `<a class="mini-app" href="#${a.id}" data-go="${a.id}" style="--pa:${a.color};--pa-deep:${a.deep}"><span class="mini-ic">${ic(a.id)}</span><span class="mini-t"><b><span class="mt-l">${esc(a.name)}</span><span class="mt-s">${esc(a.short)}</span></b><small>規劃中</small></span></a>`).join('');
+    return APPS.map((a) => `<a class="mini-app${a.gold ? ' gold' : ''}" href="#${a.id}" data-go="${a.id}" style="--pa:${a.color};--pa-deep:${a.deep}"><span class="mini-ic">${ic(a.id)}</span><span class="mini-t"><b><span class="mt-l">${esc(a.name)}</span><span class="mt-s">${esc(a.short)}</span></b><small>${a.gold ? '公司藍圖' : '規劃中'}</small></span></a>`).join('');
   }
   function render(view, X) {
     const a = BY[view]; if (!a) return;
     const el = X.$('#view-' + view);
     el.style.setProperty('--pa', a.color); el.style.setProperty('--pa-deep', a.deep);
     const open = X.S.planOpen || (X.S.planOpen = {});
+    if (a.groups) { // 系統目標：分 ERP、KM、CRM、WMS、建議順序幾塊
+      el.innerHTML = `<div class="view-head plan-head"><span class="plan-ic gold">${ic(a.id)}</span><div><h1>${X.esc(a.name)} <span class="plan-tag">公司藍圖</span></h1><p class="sub">${X.esc(a.desc)}</p></div></div>
+        ${a.groups.map((g) => `<div class="panel goal-panel"><div class="panel-head"><h2>${X.esc(g.t)}</h2><span class="muted">${g.items.length} 項</span></div>
+          <div class="goal-list">${g.items.map(([t, d]) => `<div class="goal-item"><b>${X.esc(t)}</b><span>${X.esc(d)}</span></div>`).join('')}</div></div>`).join('')}`;
+      el.onclick = null; return;
+    }
     el.innerHTML = `<div class="view-head plan-head"><span class="plan-ic">${ic(a.id)}</span><div><h1>${X.esc(a.name)} <span class="plan-tag">規劃中</span></h1><p class="sub">${X.esc(a.desc)}</p></div></div>
       <p class="hint">下面是先放好的細項，點一項看它要做什麼、需要哪些資料。哪一項想先做、或要加減項目，跟我說就好。</p>
       <div class="plan-grid">${a.items.map((it, i) => {

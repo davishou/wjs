@@ -1209,3 +1209,16 @@ body.plan-app main { --primary: var(--pa-deep); }
 .plan-more p { margin: 0 0 10px; line-height: 1.6; }
 .plan-lbl { display: inline-block; font-size: .74rem; font-weight: 700; color: #fff; background: var(--pa-deep); border-radius: 6px; padding: 1px 7px; margin-right: 8px; }
 @media (max-width: 760px) { .plan-grid { grid-template-columns: 1fr; } .plan-ic { width: 52px; height: 52px; } }
+/* 系統目標：金色、會閃的金屬光澤（光從左掃到右） */
+.mini-app.gold { margin-top: 6px; border-top: 1px dashed var(--line); border-radius: 0 0 12px 12px; padding-top: 12px; }
+.mini-app.gold .mini-ic, .plan-ic.gold { position: relative; overflow: hidden; background: linear-gradient(145deg, #fff3b0 0%, #f2cc4b 22%, #c9a227 48%, #8a6a00 72%, #e9c650 100%); fill: #5a4300; color: #5a4300; box-shadow: 0 5px 14px -6px #8a6a00, inset 0 1px 0 rgba(255,255,255,.7); }
+.mini-app.gold .mini-ic::after, .plan-ic.gold::after { content: ''; position: absolute; top: -20%; bottom: -20%; left: -60%; width: 40%; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.95), rgba(255,255,255,0)); transform: skewX(-20deg); animation: goldSweep 3.2s ease-in-out infinite; }
+@keyframes goldSweep { 0% { left: -60%; } 55%, 100% { left: 130%; } }
+@media (prefers-reduced-motion: reduce) { .mini-app.gold .mini-ic::after, .plan-ic.gold::after { animation: none; } }
+.mini-app.gold .mini-t small { color: #8a6a00; }
+[data-theme="night"] .mini-app.gold .mini-t small { color: #f2cc4b; }
+.goal-panel { border-top: 3px solid var(--pa); }
+.goal-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px 22px; }
+.goal-item { display: flex; flex-direction: column; gap: 3px; padding: 8px 0 8px 12px; border-left: 3px solid var(--pa); }
+.goal-item span { color: var(--ink-2); line-height: 1.55; font-size: .92rem; }
+@media (max-width: 760px) { .mini-app.gold { margin-top: 0; border-top: 0; padding-top: 6px; } .mini-apps #homeMini { grid-template-columns: repeat(3, 1fr); } }
