@@ -75,7 +75,7 @@
   }
 
   // ---------- 導覽 ----------
-  const VIEWS = ['home', 'overview', 'board', 'dashboard', 'compare', 'reps', 'customers', 'products', 'recv', 'recvA', 'buy', 'buyV', 'buyP', 'buyO', 'report', 'pivot', 'data'];
+  const VIEWS = ['home', 'overview', 'board', 'dashboard', 'compare', 'reps', 'customers', 'products', 'recv', 'recvA', 'buy', 'buyV', 'buyP', 'buyO', 'report', 'pivot', 'data', ...Plans.VIEWS];
   // 兩個「應用」分開（2026-11-11 使用者要求，像 Odoo 的首頁）：銷售分析（藍）、應收實收帳款（黃）。
   // 首頁、資料與設定兩邊共用，沿用目前所在的應用；其他頁面決定是哪一個應用。左側選單只顯示目前應用的頁面。
   const AR_VIEWS = ['recv', 'recvA'];
@@ -87,18 +87,23 @@
     if (meta && app === 'home') meta.content = '#16191e';
     else if (meta && app === 'ar') meta.content = '#b88a00';
     else if (meta && app === 'buy') meta.content = '#a61e1e';
+    else if (meta && Plans.BY[app]) meta.content = Plans.BY[app].deep;
     else if (meta) meta.content = { indigo: '#26437A', night: '#0E1726', market: '#13805F' }[document.documentElement.dataset.theme] || '#26437A';
-    document.title = app === 'home' ? 'WJ商業系統' : 'WJ商業系統・' + (app === 'ar' ? '應收實收帳款' : app === 'buy' ? '進貨分析' : '銷售分析'); // 分頁／程式視窗標題（2026-11-18 使用者要求：系統名稱在前）
+    const P = Plans.BY[app]; // 規劃中的功能（庫存、薪資打卡、全球化、研發、行銷）：顏色跟著各自的顏色
+    document.body.classList.toggle('plan-app', !!P);
+    if (P) { document.body.style.setProperty('--pa', P.color); document.body.style.setProperty('--pa-deep', P.deep); }
+    document.title = app === 'home' ? 'WJ商業系統' : 'WJ商業系統・' + (P ? P.name : app === 'ar' ? '應收實收帳款' : app === 'buy' ? '進貨分析' : '銷售分析'); // 分頁／程式視窗標題（2026-11-18 使用者要求：系統名稱在前）
   }
   function go(view, { boot = false } = {}) {
     if (!VIEWS.includes(view)) view = 'home';
     // 還沒有資料：首頁可以開（2026-11-17 使用者在新電腦按「所有功能」以為壞了）；其他頁面帶到資料與設定，並說明原因。剛打開網站時直接到資料與設定
-    if (!S.E && view !== 'data' && (boot || view !== 'home')) {
+    if (!S.E && view !== 'data' && (boot || (view !== 'home' && !Plans.BY[view]))) { // 規劃中的功能沒有資料也能看
       if (!boot && view !== 'home') toast('這台裝置還沒有資料。請先在「更新資料」匯入（電腦），或開啟資料包（手機）；想先看看畫面可以按「看示範資料」', 6000);
       view = 'data';
     }
     if (AR_VIEWS.includes(view)) setApp('ar');
     else if (BUY_VIEWS.includes(view)) setApp('buy');
+    else if (Plans.BY[view]) setApp(view);
     else if (view === 'home') setApp('home'); // 主選單是自己的一個功能（黑色側欄）
     else if (view !== 'data') setApp('sales');
     else setApp(S.app); // 資料與設定：沿用目前所在的功能
@@ -112,6 +117,7 @@
   }
   function renderView() {
     if (S.view === 'home') { renderHome(); return; }
+    if (Plans.BY[S.view]) { Plans.render(S.view, { S, $, esc, go }); return; }
     if (!S.E) { renderData(); return; }
     (({ overview: renderToday, board: renderBoard, dashboard: renderDashboard, compare: renderCompare, reps: renderReps, report: renderReport, pivot: renderPivot, customers: renderCustomers, products: renderProducts, recv: () => Recv.renderEntry(recvCtx()), recvA: () => Recv.renderAnalysis(recvCtx()),
       buy: () => Buy.renderHome(buyCtx()), buyV: () => Buy.renderVend(buyCtx()), buyP: () => Buy.renderProd(buyCtx()), buyO: () => Buy.renderOrders(buyCtx()), data: renderData })[S.view] || renderToday)();
@@ -352,6 +358,8 @@
       <a class="app-tile ar" href="#recv" data-go="recv"><span class="app-ic">${AR}</span><b>應收實收帳款</b><small>收款登記、應收分析、支票到期</small>${pend.length ? `<span class="app-badge" title="上次登記的不足、保留、溢入，還沒帶進下個月">${pend.length} 筆未結清</span>` : ''}</a>
       <a class="app-tile buy" href="#buy" data-go="buy"><span class="app-ic">${Buy.FACTORY}</span><b>進貨分析</b><small>廠商進貨、退回廠商、進貨成本</small>${S.BE ? '' : '<span class="app-badge soft">還沒有資料</span>'}</a>
       <a class="app-tile set" href="#data" data-go="data"><span class="app-ic">${GEAR}</span><b>資料與設定</b><small>匯入、資料包、密碼、介面風格</small></a>`;
+    $('#homeMini').innerHTML = Plans.miniTiles(esc);
+    $('#homeMini').onclick = (e) => { const a = e.target.closest('[data-go]'); if (!a) return; e.preventDefault(); go(a.dataset.go); };
     $('#homeApps').onclick = (e) => { const a = e.target.closest('[data-go]'); if (!a) return; e.preventDefault(); if (a.dataset.go === 'recv') setApp('ar'); else if (a.dataset.go === 'buy') setApp('buy'); else if (a.dataset.go !== 'data') setApp('sales'); go(a.dataset.go); };
   }
 

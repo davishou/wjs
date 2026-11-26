@@ -1150,3 +1150,62 @@ body[data-app="home"] .brand .mk-sales, body[data-app="home"] .brand .nm-sales {
 .recv-t .carry-line select { appearance: none; -webkit-appearance: none; padding: 0 2px; text-align: center; height: 26px; font-size: .76rem; }
 .recv-t .carry-line input { height: 26px; }
 .carry-line input[data-c="note"] { text-align: left !important; }
+
+/* ============ 規劃中的功能（2026-11-26）：庫存（綠）、薪資打卡（橘）、全球化（水色）、研發（紫）、行銷（粉） ============ */
+/* 主選單：左邊是現有的功能，右邊一排小方塊 */
+.home { max-width: 1180px; }
+.home-body { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 26px; align-items: start; }
+.mini-apps { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px 12px 10px; }
+.mini-apps h3 { margin: 0 4px 10px; font-size: .82rem; color: var(--muted); font-weight: 700; letter-spacing: .08em; }
+.mini-app { display: flex; align-items: center; gap: 12px; padding: 9px 8px; border-radius: 12px; text-decoration: none; color: var(--ink); transition: background .15s; }
+.mini-app:hover { background: var(--surface-2); }
+.mini-ic { flex: none; width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: linear-gradient(145deg, var(--pa), var(--pa-deep)); fill: #fff; color: #fff; box-shadow: 0 5px 12px -8px var(--pa-deep); }
+.mini-ic svg { width: 26px; height: 26px; }
+.mini-t { display: flex; flex-direction: column; line-height: 1.25; }
+.mini-t b { font-size: .95rem; }
+.mt-s { display: none; }
+.mini-t small { font-size: .72rem; color: var(--pa-deep); font-weight: 700; }
+[data-theme="night"] .mini-t small { color: var(--pa); }
+@media (max-width: 1100px) { .home-body { grid-template-columns: 1fr; } .mini-apps #homeMini { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px; } }
+@media (max-width: 760px) {
+  .mini-apps { padding: 12px 8px 8px; }
+  .mini-apps #homeMini { grid-template-columns: repeat(5, 1fr); gap: 2px; }
+  .mini-app { flex-direction: column; gap: 5px; padding: 6px 2px; text-align: center; }
+  .mini-ic { width: 46px; height: 46px; }
+  .mini-t b { font-size: .74rem; }
+  .mt-l { display: none; } .mt-s { display: inline; }
+  .mini-t small { display: none; }
+}
+/* 規劃中功能的側欄：跟主選單一樣只有主選單和設定，顏色用各自的顏色 */
+body.plan-app .tab-group.g1, body.plan-app .tab-group.g2, body.plan-app .tab-group.g3, body.plan-app .tab-group.g5, body.plan-app .tab-group.g6 { display: none !important; }
+body.plan-app .brand .mk-home, body.plan-app .brand .nm-home { display: inline; }
+body.plan-app .brand .mk-sales, body.plan-app .brand .nm-sales { display: none; }
+[data-theme="indigo"] body.plan-app .nav { background: linear-gradient(180deg, var(--pa-deep) 0%, var(--pa) 100%); }
+[data-theme="indigo"] body.plan-app .tabs a { color: #fff; }
+[data-theme="indigo"] body.plan-app .tabs a.on { background: #fff; color: var(--pa-deep); }
+[data-theme="indigo"] body.plan-app .tab-group { background: rgba(0,0,0,.12); border-color: rgba(255,255,255,.15); }
+[data-theme="indigo"] body.plan-app .tab-group.g0 { background: transparent; border-color: transparent; }
+[data-theme="indigo"] body.plan-app .tg-label, [data-theme="indigo"] body.plan-app .brand-text small { color: rgba(255,255,255,.85); }
+[data-theme="night"] body.plan-app .nav { border-bottom: 2px solid var(--pa); }
+[data-theme="market"] body.plan-app .nav { box-shadow: inset 0 0 0 2px var(--pa), var(--shadow); }
+[data-theme="market"] body.plan-app .tabs a.on { background: var(--pa); color: #fff; }
+body.plan-app main { --primary: var(--pa-deep); }
+@media (max-width: 760px) { body.plan-app .nav { border-top: 3px solid var(--pa) !important; } body.plan-app .tabs a.on { color: var(--pa-deep) !important; } }
+/* 規劃中功能的頁面 */
+.plan-head { display: flex; align-items: center; justify-content: flex-start; gap: 16px; border-left: 6px solid var(--pa); padding-left: 14px; }
+.plan-ic { flex: none; width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; background: linear-gradient(145deg, var(--pa), var(--pa-deep)); fill: #fff; color: #fff; }
+.plan-ic svg { width: 38px; height: 38px; }
+.plan-tag { display: inline-block; vertical-align: middle; font-size: .72rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: var(--pa); color: #fff; margin-left: 6px; }
+.plan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 14px; }
+.plan-card { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--pa); border-radius: 14px; padding: 4px 16px 14px; }
+.plan-card.on { box-shadow: 0 10px 24px -18px var(--pa-deep); }
+.plan-card-h { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; padding: 12px 0 4px; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.plan-card-h b { flex: 1; font-size: 1.02rem; }
+.plan-no { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--pa); color: #fff; font-size: .8rem; font-weight: 800; }
+.plan-chev { font-size: 1.2rem; color: var(--pa-deep); font-weight: 700; }
+[data-theme="night"] .plan-chev { color: var(--pa); }
+.plan-d { margin: 4px 0 0; color: var(--ink-2); line-height: 1.6; }
+.plan-more { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.plan-more p { margin: 0 0 10px; line-height: 1.6; }
+.plan-lbl { display: inline-block; font-size: .74rem; font-weight: 700; color: #fff; background: var(--pa-deep); border-radius: 6px; padding: 1px 7px; margin-right: 8px; }
+@media (max-width: 760px) { .plan-grid { grid-template-columns: 1fr; } .plan-ic { width: 52px; height: 52px; } }

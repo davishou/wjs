@@ -152,6 +152,17 @@ async def main():
     await page.fill('#lockPw','測試pw123'); await page.click('#lockGo')
     await page.wait_for_selector('#lock[hidden]', state='attached')
     ok(await page.evaluate('document.body.dataset.view') == 'home', '開鎖後先到主選單')
+    ok(await page.locator('#homeMini .mini-app').count() == 5, '主選單右邊有 5 個規劃中的小方塊')
+    for pid, nm in [('inv', '庫存系統'), ('hr', '薪資打卡系統'), ('glb', '全球化版圖計畫'), ('lab', '研發研究專區'), ('mkt', '廣告行銷策畫')]:
+        await page.click(f'#homeMini [data-go={pid}]'); await page.wait_for_selector(f'#view-{pid}:not([hidden]) .plan-card')
+        n = await page.locator(f'#view-{pid} .plan-card').count()
+        await page.click(f'#view-{pid} .plan-card-h'); await page.wait_for_timeout(100)
+        ok(n >= 5 and await page.is_visible(f'#view-{pid} .plan-card.on .plan-more') and await page.evaluate('document.title') == 'WJ商業系統・' + nm and await page.is_hidden('.tab-group.g1'), f'{nm}：{n} 個細項，點開看得到需要的資料')
+        await page.click('a[data-view=home]'); await page.wait_for_timeout(150)
+    await page.click('#homeMini [data-go=inv]'); await page.wait_for_selector('#view-inv .plan-card.on .plan-more a[data-go]')  # 剛才點開的細項會記住
+    await page.click('#view-inv .plan-card.on .plan-more a[data-go]')
+    await page.wait_for_timeout(300); ok(await page.evaluate('document.body.dataset.view') == 'buyP', '庫存「即時庫存」的按鈕連到進貨分析的商品頁')
+    await page.click('a[data-view=home]'); await page.wait_for_timeout(150)
     await page.click('#homeApps .app-tile.sales'); await page.wait_for_selector('#view-overview:not([hidden])')
     ok('資料到' in await page.text_content('#brandSub'), '開鎖成功，總覽顯示：'+await page.text_content('#brandSub'))
     await page.screenshot(path=SH+'/4_unlocked.png')
