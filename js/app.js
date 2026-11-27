@@ -524,6 +524,8 @@
       else list.sort((a, b) => String(a).localeCompare(String(b), 'zh-Hant', { numeric: true }));
       E._colors[dim] = list;
     }
+    // 使用者自己挑的業務顏色（2026-11-27，「資料與設定」→「業務的顏色」）
+    if (dim === 'rep' && S.meta && S.meta.repColors) { const c = S.meta.repColors[String(+label || label)]; if (c) return c; }
     let i = list.indexOf(label);
     if (i < 0 && COLOR_ORDER[dim]) i = list.length + (String(label).length % 3);
     // 使用者指定互換顏色的業務（2026-11-05：業務 6 和業務 21）；業務代號 06 和 6 視為同一位
@@ -1054,11 +1056,8 @@
       o.value += r.vals[0][0]; if (r.vals[0][0] > o.bigV) { o.big = r.labels[1] || ''; o.bigV = r.vals[0][0]; }
       by.set(k, o);
     });
-    const used = { w: 0, m: 0, k: 0, a: 0 };
-    return [...by.values()].filter((x) => x.value > 0).sort((a, b) => b.value - a.value).map((x) => {
-      const t = toneOf(x.big), tones = CAT_TONES[t];
-      return { label: x.label, value: x.value, cls: tones[used[t]++ % tones.length] };
-    });
+    // 2026-11-27 使用者要求：不再用男女童分色，改成每個類別代碼一個固定的顏色（照代碼順序配色，每張圖同一個類別同一個顏色）
+    return [...by.values()].filter((x) => x.value > 0).sort((a, b) => b.value - a.value).map((x) => ({ label: x.label, value: x.value, cls: colorOf('cat', x.label) }));
   }
   function renderProdCharts(list, R) {
     const E = S.E, has = !!R.pf, lv = S.prod.level;
@@ -1667,8 +1666,23 @@
     $('#metaState').textContent = `每月固定費用：${m.fixedCost ? fmt.money(m.fixedCost) + ' 元' : '未填'}；應收帳款餘額：${m.ar ? fmt.money(m.ar.amount) + ' 元（' + ymLabel(m.ar.ym) + ' 月底）' : '未填'}。在儀表板的「損益兩平」「應收帳款天數」填寫。`;
   }
 
+  function renderRepColors() {
+    const box = $('#repColorPanel'); if (!box) return;
+    box.hidden = !S.E; if (!S.E) return;
+    colorOf('rep', ''); const reps = (S.E._colors.rep || []).filter((r) => r !== '' && r != null);
+    const mine = (S.meta && S.meta.repColors) || {};
+    $('#repColors').innerHTML = reps.map((r) => { const k = String(+r || r), cur = colorOf('rep', r);
+      return `<div class="rc-row"><span class="rc-name"><i class="sw-dot ${cur}"></i>${esc(repName(r))}</span><span class="rc-pal">${Charts.PAL.map((c) => `<button type="button" class="sw-dot ${c}${c === cur ? ' on' : ''}" data-r="${esc(k)}" data-c="${c}" aria-label="${c}"></button>`).join('')}
+        <button type="button" class="btn sm" data-r="${esc(k)}" data-c=""${mine[k] ? '' : ' disabled'}>自動</button></span></div>`; }).join('');
+    $('#repColors').onclick = async (e) => {
+      const b = e.target.closest('button[data-r]'); if (!b) return;
+      const rc = { ...((S.meta && S.meta.repColors) || {}) };
+      if (b.dataset.c) rc[b.dataset.r] = b.dataset.c; else delete rc[b.dataset.r];
+      await saveMetaLight({ repColors: rc }); renderRepColors(); toast('已換顏色，所有圖都會跟著變');
+    };
+  }
   function renderData() {
-    renderClassState();
+    renderClassState(); renderRepColors();
     $$('#themePick button').forEach((b) => b.classList.toggle('on', b.dataset.theme === document.documentElement.dataset.theme));
     $('#lockState').textContent = S.vault
       ? '已啟用：資料加密保存在這台裝置上，每次開啟軟體都要輸入開啟密碼。'

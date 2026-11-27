@@ -1349,6 +1349,13 @@ async def demo_mode(b):
     ok((await pg.evaluate(f"window.__app.meta.credit[{json.dumps(code)}]")) == 999000 and await pg.evaluate(VAULT_CT) == before, '信用額度可以手動改（示範中不存）')
     await pg.locator(f'#crTable .cr-in[data-c="{code}"]').fill(''); await pg.locator(f'#crTable .cr-in[data-c="{code}"]').dispatch_event('change'); await pg.wait_for_timeout(400)
     ok(code not in (await pg.evaluate('window.__app.meta.credit')), '清空額度 → 回到自動算')
+    # 業務的顏色（資料與設定）
+    await nav(pg, 'data'); await pg.wait_for_selector('#repColors .rc-row')
+    r0 = await pg.locator('#repColors button[data-c=c14]').first.get_attribute('data-r')
+    await pg.locator('#repColors button[data-c=c14]').first.click(); await pg.wait_for_timeout(300)
+    ok(await pg.evaluate(f"window.__colorOf('rep', {json.dumps(r0)})") == 'c14' and await pg.evaluate(VAULT_CT) == before, f'業務的顏色：業務 {r0} 換成 c14，每張圖跟著變')
+    await pg.locator(f'#repColors button[data-r="{r0}"][data-c=""]').click(); await pg.wait_for_timeout(300)
+    ok(not (await pg.evaluate('window.__app.meta.repColors')), '業務的顏色：按「自動」回到原本的顏色')
     # 客戶基本資料
     await nav(pg, 'crm'); await pg.wait_for_timeout(400)
     ok((await pg.evaluate('window.__crm'))['n'] > 10 and await pg.locator('#cmTable tbody tr').count() > 10, '客戶基本資料：列出客戶')

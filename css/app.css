@@ -1243,3 +1243,12 @@ body.plan-app main { --primary: var(--pa-deep); }
 .crm-visit { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; } .crm-visit input[name=t] { flex: 1 1 220px; }
 .idle-f { flex-wrap: wrap; margin-bottom: 12px; } .idle-f button b { margin-left: 4px; }
 .idle-f button.on { background: var(--pa, var(--primary)); color: #fff; }
+/* 業務的顏色（2026-11-27） */
+.rc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.rc-name { min-width: 7em; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.rc-pal { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.sw-dot { display: inline-block; width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
+i.sw-dot { width: 14px; height: 14px; cursor: default; }
+button.sw-dot.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface) inset; }
+.sw-dot.c1 { background: var(--c1); } .sw-dot.c2 { background: var(--c2); } .sw-dot.c3 { background: var(--c3); } .sw-dot.c4 { background: var(--c4); } .sw-dot.c5 { background: var(--c5); } .sw-dot.c6 { background: var(--c6); } .sw-dot.c7 { background: var(--c7); } .sw-dot.c8 { background: var(--c8); }
+.sw-dot.c9 { background: var(--c9); } .sw-dot.c10 { background: var(--c10); } .sw-dot.c11 { background: var(--c11); } .sw-dot.c12 { background: var(--c12); } .sw-dot.c13 { background: var(--c13); } .sw-dot.c14 { background: var(--c14); } .sw-dot.c15 { background: var(--c15); } .sw-dot.c16 { background: var(--c16); }

@@ -276,7 +276,7 @@
     const refD = I ? I.refD : (E.maxDate || E.maxYm * 100 + 28), R = dn(refD);
     const dataStart = (E.minDate || E.minYm * 100 + 1);
     const m = new Map();
-    const get = (name) => { let a = m.get(name); if (!a) m.set(name, (a = { style: name, cat: '', big: '', first: 0, lastOut: 0, lastRet: 0, lastIn: 0, lastBk: 0, o12: new Set(), c12: new Set(), c24: new Set(), q12: 0, q24: 0 })); return a; };
+    const get = (name) => { let a = m.get(name); if (!a) m.set(name, (a = { style: name, cat: '', big: '', first: 0, lastOut: 0, lastRet: 0, lastIn: 0, lastBk: 0, o12: new Set(), c12: new Set(), c24: new Set(), q12: 0, q24: 0 })); /* o12 = 近一年出貨的不同天數 */ return a; };
     for (let i = 0; i < ds.n; i++) {
       const a = get(st.dict[st.codes[i]]);
       const d = (ds.num.date && ds.num.date[i]) || ds.num.ym[i] * 100 + 15, k = R - dn(d);
@@ -284,7 +284,7 @@
       if (ds.src[i]) { if (d > a.lastRet) a.lastRet = d; if (k < 365) a.q12 -= ds.num.sold[i]; else if (k < 730) a.q24 -= ds.num.sold[i]; continue; }
       if (!a.first || d < a.first) a.first = d;
       if (d > a.lastOut) a.lastOut = d;
-      if (k < 365) { a.o12.add(ord.codes[i]); a.c12.add(cu.codes[i]); a.q12 += ds.num.sold[i]; }
+      if (k < 365) { a.o12.add(d); a.c12.add(cu.codes[i]); a.q12 += ds.num.sold[i]; }
       else if (k < 730) { a.c24.add(cu.codes[i]); a.q24 += ds.num.sold[i]; }
     }
     if (BE) for (let i = 0; i < BE.n; i++) {
@@ -299,12 +299,12 @@
       const r = { ...a, o12: a.o12.size, c12: a.c12.size, c24: a.c24.size, last, idle: last ? R - dn(last) : null,
         outIdle: a.lastOut ? R - dn(a.lastOut) : null, stock: stock ? stock.get(a.style) ?? null : null,
         startY: a.first ? Math.floor(a.first / 10000) : null, early: a.first ? dn(a.first) - dn(dataStart) <= 31 : false };
-      r.f = { half: r.idle != null && r.idle >= 180, year: r.idle != null && r.idle >= 365, rare: r.o12 > 0 && r.o12 <= 4, few: r.c12 > 0 && r.c12 <= 2, none: !a.first };
+      r.f = { half: r.idle != null && r.idle >= 180, year: r.idle != null && r.idle >= 365, rare: r.o12 > 0 && r.o12 <= 6, few: r.c12 > 0 && r.c12 <= 6, none: !a.first };
       return r;
     }), y0 };
   }
   const yearL = (rocY) => `${rocY + 1911}（${rocY}）`;
-  const IDLE_F = [['all', '全部'], ['half', '半年以上沒動'], ['year', '一年以上沒動'], ['rare', '近一年只出貨 1～4 次'], ['few', '只剩 1～2 位客戶在叫'], ['none', '沒有賣出紀錄']];
+  const IDLE_F = [['all', '全部'], ['half', '半年以上沒動'], ['year', '一年以上沒動'], ['rare', '近一年只有 1～6 天出貨'], ['few', '近一年只剩 1～6 位客戶在叫'], ['none', '沒有賣出紀錄']];
   function tIdle(X, I, el) {
     const { S, esc, fmt, nf0 } = X;
     const D = idleData(S.E, S.BE, I);
@@ -322,13 +322,13 @@
       { key: 'first', label: '開始賣', render: (r) => (!r.first ? '<span class="muted">沒有賣出紀錄</span>' : r.early ? `${D.y0 + 1911} 以前` : yearL(r.startY)) },
       { key: 'idle', label: '多久沒動', n: 1, render: (r) => `<span class="${r.f.year ? 'bad' : r.f.half ? 'soon' : ''}">${dd(r.idle)}</span>` },
       { key: 'lastOut', label: '最後出貨', render: (r) => dayL(r.lastOut) }, { key: 'lastIn', label: '最後進貨', render: (r) => dayL(r.lastIn) },
-      { key: 'o12', label: '近一年出貨次數', n: 1, render: (r) => `<span class="${r.f.rare ? 'soon' : ''}">${nf0.format(r.o12)}</span>` },
+      { key: 'o12', label: '近一年出貨天數', n: 1, render: (r) => `<span class="${r.f.rare ? 'soon' : ''}">${nf0.format(r.o12)}</span>` },
       { key: 'q12', label: '近一年件數', n: 1, fmt: 'int' },
       { key: 'c12', label: '近一年客戶數', n: 1, render: (r) => `<span class="${r.f.few ? 'soon' : ''}">${nf0.format(r.c12)}</span><small class="muted">前一年 ${nf0.format(r.c24)}</small>` },
       ...(I ? [{ key: 'stock', label: '帳上庫存', n: 1, render: (r) => (r.stock == null ? '—' : fmt.int(r.stock)) }] : [])];
     X.table(X.$('#idTable'), cols, rows, { limit: 100, sort: F.sort, onSort: (k) => { F.sort = X.toggleSort(F.sort, k); tIdle(X, I, el); }, onRow: (r) => openIdle(X, r, D), empty: '沒有符合的款號' });
     el.querySelector('.idle-f').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { F.f = b.dataset.f; tIdle(X, I, el); } };
-    X.$('#idCsv').onclick = () => X.downloadCsv('多久沒動.csv', ['款號', '類別', '大類', '開始賣', '多久沒動(天)', '最後出貨', '最後進貨', '近一年出貨次數', '近一年件數', '近一年客戶數', '前一年客戶數', '帳上庫存'],
+    X.$('#idCsv').onclick = () => X.downloadCsv('多久沒動.csv', ['款號', '類別', '大類', '開始賣', '多久沒動(天)', '最後出貨', '最後進貨', '近一年出貨天數', '近一年件數', '近一年客戶數', '前一年客戶數', '帳上庫存'],
       rows.map((r) => [r.style, r.cat, r.big, !r.first ? '' : r.early ? `${D.y0 + 1911} 以前` : r.startY + 1911, r.idle ?? '', dayL(r.lastOut), dayL(r.lastIn), r.o12, r.q12, r.c12, r.c24, r.stock ?? '']));
     window.__invIdle = cnt; // 測試用
   }
@@ -343,13 +343,13 @@
       const c = cu.codes[i]; let a = m.get(c);
       if (!a) m.set(c, (a = { code: cu.dict[c], name: cn.dict[cn.codes[i]], last: 0, first: d, o12: new Set(), q12: 0, q24: 0 }));
       if (d > a.last) a.last = d; if (d < a.first) a.first = d;
-      if (k < 365) { a.o12.add(ord.codes[i]); a.q12 += ds.num.sold[i]; } else if (k < 730) a.q24 += ds.num.sold[i];
+      if (k < 365) { a.o12.add(d); a.q12 += ds.num.sold[i]; } else if (k < 730) a.q24 += ds.num.sold[i];
     }
     const L = [...m.values()].sort((a, b) => b.last - a.last);
     X.openDrawer(`款號 ${r.style}`, `${r.cat || ''}・${r.idle == null ? '' : '已經 ' + nf0.format(r.idle) + ' 天沒動'}`, X.kpiHtml([
-      { k: '開始賣', v: !r.first ? '—' : r.early ? `${D.y0 + 1911} 以前` : String(r.startY + 1911) }, { k: '近一年出貨', v: nf0.format(r.o12) + ' 次', d: fmt.int(r.q12) + ' 件' },
+      { k: '開始賣', v: !r.first ? '—' : r.early ? `${D.y0 + 1911} 以前` : String(r.startY + 1911) }, { k: '近一年出貨', v: nf0.format(r.o12) + ' 天', d: fmt.int(r.q12) + ' 件' },
       { k: '近一年客戶', v: nf0.format(r.c12) + ' 位', d: `前一年 ${nf0.format(r.c24)} 位` }, { k: '最後出貨', v: dayL(r.lastOut) }]) +
-      `<h3>買過這款的客戶（${nf0.format(L.length)} 位，最近買的在上面）</h3><div class="table-wrap"><table class="dt"><thead><tr><th>代號</th><th>客戶</th><th>最後一次</th><th class="n">近一年次數</th><th class="n">近一年件數</th><th class="n">前一年件數</th></tr></thead><tbody>
+      `<h3>買過這款的客戶（${nf0.format(L.length)} 位，最近買的在上面）</h3><div class="table-wrap"><table class="dt"><thead><tr><th>代號</th><th>客戶</th><th>最後一次</th><th class="n">近一年天數</th><th class="n">近一年件數</th><th class="n">前一年件數</th></tr></thead><tbody>
       ${L.slice(0, 80).map((a) => `<tr><td>${esc(a.code)}</td><td>${esc(a.name)}</td><td>${dayL(a.last)}</td><td class="n">${nf0.format(a.o12.size)}</td><td class="n">${fmt.int(a.q12)}</td><td class="n">${fmt.int(a.q24)}</td></tr>`).join('')}</tbody></table></div>`);
   }
 
