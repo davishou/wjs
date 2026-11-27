@@ -1139,26 +1139,26 @@
     ]) + `<div class="panel"><div class="panel-head"><h2>這段期間 <span class="linked">${esc(Period.range(S.E, refYm(), S.span).label)}</span></h2></div><p class="hint" id="dwTrendHint"></p><div class="chart" id="dwTrend"></div></div>
       <div class="panel"><div class="panel-head"><h2>近 24 個月</h2></div><div class="chart" id="dwChart"></div></div>
       <div class="panel"><div class="panel-head"><h2>買哪些商品大類</h2></div><div id="dwBig"></div></div>
-      <div class="panel"><div class="panel-head"><h2>買最多的商品</h2><button class="btn" id="dwPivot">在樞紐分析中查看</button></div><div id="dwTop"></div></div>`;
+      <div class="panel"><div class="panel-head"><h2>買最多的款號</h2><button class="btn" id="dwPivot">在樞紐分析中查看</button></div><div id="dwTop"></div></div>`;
     openDrawer(c.name || c.code, `${c.code}・${c.region}`, html);
     drawerTrend(dims, 'net', '淨銷售', 'c1');
     const ms = monthlySeries(dims);
     Charts.render($('#dwChart'), { type: 'bar', labels: ms.labels, series: [{ name: '銷貨', values: ms.s, cls: 'c1' }, { name: '退貨', values: ms.r, cls: 'c2' }], fmt: fmt.money, axisFmt: fmt.axis });
     Charts.donut($('#dwBig'), { items: S.E.pivot({ rows: ['big'], cols: null, measures: ['net'], filter: { dims } }).rows.map((r) => ({ label: r.labels[0], value: r.vals[0][0], cls: colorOf('big', r.labels[0]) })), fmt: fmt.big, title: '商品大類' });
-    const p = S.E.pivot({ rows: ['sku2'], cols: null, measures: ['soldQty', 'sales', 'returns'], filter: { dims } });
-    const prodIdx = new Map(S.E.products({ dims }, refYm(), 'sku2').list.map((x) => [x.code, x]));
+    const p = S.E.pivot({ rows: ['style'], cols: null, measures: ['soldQty', 'sales', 'returns'], filter: { dims } });
+    const prodIdx = new Map(S.E.products({ dims }, refYm(), 'style').list.map((x) => [x.code, x]));
     const rows = p.rows.map((r) => ({ code: r.labels[0], qty: r.vals[0][0], sales: r.vals[0][1], ret: r.vals[0][2], last: (prodIdx.get(r.labels[0]) || {}).last })).sort((a, b) => b.sales - a.sales);
     table($('#dwTop'), [
-      { key: 'code', label: '商品(簡化代碼)' }, { key: 'last', label: '最近購買', fmt: 'ym' },
+      { key: 'code', label: '款號' }, { key: 'last', label: '最近購買', fmt: 'ym' },
       { key: 'qty', label: '賣出數', n: 1, fmt: 'int' }, { key: 'sales', label: '銷貨金額', n: 1, fmt: 'money' }, { key: 'ret', label: '退貨金額', n: 1, fmt: 'money' },
-    ], rows, { limit: 20 });
-    $('#dwPivot').onclick = () => { closeDrawer(); S.pivot = { ...S.pivot, mode: 'agg', rows: ['sku2'], col: 'year', measures: ['soldQty', 'net'], filters: { ck: [c.ck] } }; savePivot(); go('pivot'); };
+    ], rows, { limit: 30, onRow: (r) => { const pp = S.E.products({}, refYm(), 'style').list.find((x) => x.code === r.code); if (pp) openProduct(pp, 'style', { ck: c.ck }); } });
+    $('#dwPivot').onclick = () => { closeDrawer(); S.pivot = { ...S.pivot, mode: 'agg', rows: ['style'], col: 'year', measures: ['soldQty', 'net'], filters: { ck: [c.ck] } }; savePivot(); go('pivot'); };
   }
 
   // 哪個尺寸、哪個顏色賣最好：依賣出數排名，再列出尺寸 × 顏色的賣出數
-  function renderSizeColor(box, dims) {
+  function renderSizeColor(box, dims, extra = {}) {
     const E = S.E;
-    const by = (dim) => E.pivot({ rows: [dim], cols: null, measures: ['soldQty', 'sales', 'retRate'], filter: { dims } }).rows
+    const by = (dim) => E.pivot({ rows: [dim], cols: null, measures: ['soldQty', 'sales', 'retRate'], filter: { ...extra, dims } }).rows
       .map((r) => ({ code: r.codes[0], label: r.labels[0], qty: r.vals[0][0], sales: r.vals[0][1], rr: r.vals[0][2] })).filter((r) => r.sales || r.qty);
     const useAmt = (rows) => rows.every((r) => !r.qty); // 單位不是件／打時賣出數會是 0，改用金額
     const sizes = by('size'), colors = by('color');
@@ -1174,7 +1174,7 @@
       ${ss.length > 1 && cs.length > 1 ? '<h3>尺寸 × 顏色（' + (key === 'qty' ? '賣出件數' : '銷貨金額') + '）</h3><div id="dwMatrix" class="db-scroll"></div>' : ''}
       <p class="hint">${key === 'qty' ? '依賣出件數排名（打 × 12）。' : '這個商品的單位不是件或打，改用銷貨金額排名。'}尺寸是從商品代號「/」「-」後面，或數字後面的字母判斷。</p>`;
     if (ss.length > 1 && cs.length > 1) {
-      const p = E.pivot({ rows: ['size'], cols: 'color', measures: [key === 'qty' ? 'soldQty' : 'sales'], filter: { dims } });
+      const p = E.pivot({ rows: ['size'], cols: 'color', measures: [key === 'qty' ? 'soldQty' : 'sales'], filter: { ...extra, dims } });
       const cTot = p.colTotals.map((v) => v[0]);
       const order = cTot.map((v, i) => i).sort((a, b) => cTot[b] - cTot[a]).slice(0, 12);
       const max = Math.max(1, ...p.rows.flatMap((r) => order.map((c) => r.vals[c][0] || 0)));
@@ -1183,9 +1183,14 @@
     }
   }
 
-  function openProduct(pr, level) {
+  // 款號明細（2026-11-27 使用者要求：要看得到 7600 各尺寸、各顏色，和某一位客戶買 7600 的情形）
+  //   上面可以選「哪位客戶」（全部／一位）和「期間」（全部／跟著業務、客戶、商品頁上面選的期間），下面的圖和尺寸 × 顏色都跟著變
+  function openProduct(pr, level, opt = {}) {
     const code = S.E.ds.str[level].dict.indexOf(pr.code);
     const dims = { [level]: new Set([code]) };
+    const cl = S.E.customers({ dims }, refYm()).list.sort((a, b) => b.sales - a.sales);
+    const R = Period.range(S.E, refYm(), S.span);
+    let ck = opt.ck != null && cl.some((c) => c.ck === opt.ck) ? opt.ck : null, per = opt.per || 'all';
     const html = kpiHtml([
       { k: '最近售出', v: ymLabel(pr.last), d: `滯銷 ${pr.idle} 個月` },
       { k: '第一筆售出', v: ymLabel(pr.first), d: `已賣 ${pr.tenure} 個月` },
@@ -1193,20 +1198,32 @@
       { k: '銷貨金額', v: fmt.big(pr.sales), d: `總毛利率 ${fmt.pct(pr.margin)}` },
       { k: '退貨金額', v: fmt.big(pr.returns), d: `退貨數 ${nf0.format(pr.retQty)}` },
       { k: '購買客戶', v: nf0.format(pr.custs), d: `類別 ${pr.cat}` },
-    ]) + `<div class="panel"><div class="panel-head"><h2>這段期間的賣出數 <span class="linked">${esc(Period.range(S.E, refYm(), S.span).label)}</span></h2></div><p class="hint" id="dwTrendHint"></p><div class="chart" id="dwTrend"></div></div>
-      <div class="panel"><div class="panel-head"><h2>近 24 個月賣出數</h2></div><div class="chart" id="dwChart"></div></div>
+    ]) + `<div class="panel dw-pick"><div class="toolbar"><label class="inline">看哪位客戶 <select id="dwCust"><option value="">全部客戶（${nf0.format(cl.length)} 位）</option>${cl.map((c) => `<option value="${c.ck}">${esc(c.code + ' ' + c.name)}</option>`).join('')}</select></label>
+        <label class="inline">期間 <select id="dwPer"><option value="all">全部期間</option><option value="span">${esc(R.label)}</option></select></label></div><p class="hint" id="dwPickSum"></p></div>
       <div class="panel" id="dwSize"></div>
-      <div class="panel"><div class="panel-head"><h2>誰在買</h2><button class="btn" id="dwPivot">在樞紐分析中查看</button></div><div id="dwTop"></div></div>`;
+      <div class="panel"><div class="panel-head"><h2>這段期間的賣出數 <span class="linked">${esc(R.label)}</span></h2></div><p class="hint" id="dwTrendHint"></p><div class="chart" id="dwTrend"></div></div>
+      <div class="panel"><div class="panel-head"><h2>近 24 個月賣出數</h2></div><div class="chart" id="dwChart"></div></div>
+      <div class="panel"><div class="panel-head"><h2>誰在買</h2><button class="btn" id="dwPivot">在樞紐分析中查看</button></div><p class="hint">點一位客戶 → 上面的尺寸、顏色只看這位客戶買的。</p><div id="dwTop"></div></div>`;
     openDrawer(pr.code, LEVEL_NAME[level] + `・${pr.big && !pr.big.startsWith('（') ? pr.big + '・' : ''}類別 ${pr.cat}`, html);
-    drawerTrend(dims, 'soldQty', '賣出數', 'c4');
-    renderSizeColor($('#dwSize'), dims);
-    const ms = monthlySeries(dims);
-    Charts.render($('#dwChart'), { type: 'bar', labels: ms.labels, series: [{ name: '賣出數', values: ms.q, cls: 's1' }], fmt: fmt.int, axisFmt: fmt.axis });
-    const cl = S.E.customers({ dims }, refYm()).list.sort((a, b) => b.sales - a.sales);
+    const draw = () => {
+      const d2 = ck == null ? dims : { ...dims, ck: new Set([ck]) };
+      const extra = per === 'span' ? R.f : {};
+      $('#dwCust').value = ck == null ? '' : String(ck); $('#dwPer').value = per;
+      const t = S.E.pivot({ rows: ['ym'], cols: null, measures: ['soldQty', 'net'], filter: { ...extra, dims: d2 } }).rows.reduce((a, r) => [a[0] + r.vals[0][0], a[1] + r.vals[0][1]], [0, 0]);
+      const who = ck == null ? '全部客戶' : esc((cl.find((c) => c.ck === ck) || {}).name || '');
+      $('#dwPickSum').innerHTML = `${who}・${per === 'span' ? esc(R.label) : '全部期間'}：賣出 <b>${nf0.format(t[0])}</b> 件、淨銷售 <b>${fmt.money(t[1])}</b>`;
+      renderSizeColor($('#dwSize'), d2, extra);
+      drawerTrend(d2, 'soldQty', '賣出數', 'c4');
+      const ms = monthlySeries(d2);
+      Charts.render($('#dwChart'), { type: 'bar', labels: ms.labels, series: [{ name: '賣出數', values: ms.q, cls: 's1' }], fmt: fmt.int, axisFmt: fmt.axis });
+    };
+    draw();
+    $('#dwCust').onchange = (e) => { ck = e.target.value === '' ? null : +e.target.value; draw(); };
+    $('#dwPer').onchange = (e) => { per = e.target.value; draw(); };
     table($('#dwTop'), [
       { key: 'name', label: '客戶', get: (r) => r.code + ' ' + r.name }, { key: 'last', label: '最近購買', fmt: 'ym' },
       { key: 'qty', label: '賣出數', n: 1, fmt: 'int' }, { key: 'sales', label: '銷貨金額', n: 1, fmt: 'money' },
-    ], cl, { limit: 20, onRow: (c) => { const full = S.E.customers({ dims: { ck: new Set([c.ck]) } }, refYm()).list[0]; openCustomer(full); } });
+    ], cl, { limit: 30, onRow: (c) => { ck = c.ck; draw(); $('.drawer-body').scrollTop = 0; } });
     $('#dwPivot').onclick = () => { closeDrawer(); S.pivot = { ...S.pivot, mode: 'agg', rows: ['ck'], col: 'year', measures: ['soldQty', 'net'], filters: { [level]: [code] } }; savePivot(); go('pivot'); };
   }
 

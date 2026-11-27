@@ -1311,6 +1311,16 @@ async def demo_mode(b):
     ok(await pg.evaluate('window.__app.E.ds.n') > 10000, '有真正的資料時切換到示範資料')
     await nav(pg, 'dashboard'); await pg.fill('#dbFixed', '123456'); await pg.click('#dbFixedForm button'); await pg.wait_for_timeout(500)
     ok('123,456' in await pg.input_value('#dbFixed') and await pg.evaluate(VAULT_CT) == before, '示範中改固定費用只改畫面，裝置上的資料沒有變')
+    # 款號明細：選一位客戶、選期間（2026-11-27）
+    await nav(pg, 'products'); await pg.wait_for_timeout(400)
+    await pg.click('#prTable tbody tr'); await pg.wait_for_selector('#dwCust')
+    s_all = await pg.text_content('#dwPickSum')
+    await pg.click('#dwTop tbody tr'); await pg.wait_for_timeout(300)
+    s_one = await pg.text_content('#dwPickSum')
+    ok(s_all != s_one and await pg.input_value('#dwCust') != '' and await pg.locator('#dwSize .srow').count() >= 1, f'款號明細：點「誰在買」的一位客戶 → 尺寸、顏色只看這位（{s_one}）')
+    await pg.select_option('#dwPer', 'span'); await pg.wait_for_timeout(300)
+    ok('全部期間' not in await pg.text_content('#dwPickSum'), '款號明細：期間可以改成跟著上面選的期間')
+    await pg.click('#drawer header [data-close]'); await pg.wait_for_timeout(200)
     # 庫存系統（示範資料：進貨照銷售量進）
     await nav(pg, 'inv'); await pg.wait_for_selector('#view-inv #ivTable'); await pg.wait_for_timeout(300)
     iv = await pg.evaluate('window.__inv')
