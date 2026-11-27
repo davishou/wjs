@@ -11,14 +11,33 @@
     mkt: '<path d="M7.6 2.6 12 6.6l4.4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="1.4" y="6.8" width="21.2" height="13.4" rx="2"/><rect x="3.4" y="8.8" width="13.4" height="9.4" rx="1.4" fill="var(--plan-screen, rgba(0,0,0,.25))"/><circle cx="19.7" cy="11.2" r="1.1" fill="var(--plan-screen, rgba(0,0,0,.25))"/><circle cx="19.7" cy="15" r="1.1" fill="var(--plan-screen, rgba(0,0,0,.25))"/>',
   };
   // link：可以先到現有頁面看的（view id、按鈕字）
+  I.crm = '<circle cx="9" cy="7.5" r="3.6"/><path d="M2.4 20.2c0-3.9 3-6.6 6.6-6.6s6.6 2.7 6.6 6.6z"/><path d="M16.2 4.6a3.3 3.3 0 0 1 0 6.3M18.4 13.9c2 .9 3.3 3 3.3 5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
   const APPS = [
-    { id: 'inv', live: true, name: '庫存系統', short: '庫存', color: '#2F9E5B', deep: '#1d6b3c', desc: '每個款號、尺寸、顏色現在還有多少，什麼時候該補貨、哪些放太久。', items: [
-      { t: '即時庫存', d: '依款號 × 尺寸 × 顏色看現在的庫存件數、庫存金額（用進貨成本算）。', need: '期初庫存（盤點一次）＋之後每天的進貨、出貨、退貨。', link: ['buyP', '先看進貨 − 賣出（粗估）'] },
-      { t: '進銷存對照', d: '每月進了多少、賣了多少、退了多少、剩多少，一張表對起來。', need: '進貨分析、銷售分析現有的資料就夠做粗估；要準確需要期初庫存。', link: ['buyP', '去進貨分析的商品頁'] },
-      { t: '安全庫存與補貨提醒', d: '依最近幾個月的賣出速度，算出每個款號還能賣幾天，快沒貨時提醒下單。', need: '即時庫存、每個款號的叫貨天數（工廠交期）。' },
-      { t: '庫齡與滯銷', d: '庫存放多久了、哪些超過半年沒動，建議促銷或出清。', need: '每批進貨日期（已有）＋即時庫存。', link: ['dashboard', '先看提醒裡的滯銷商品'] },
-      { t: '盤點作業', d: '用手機掃條碼或輸入數量盤點，盤完自動列出帳上和實際的差異。', need: '商品條碼（或商品代號）、倉庫位置。' },
-      { t: '多倉與調撥', d: '公司倉、門市、寄賣點各有多少，倉庫之間的調撥紀錄。', need: '倉庫清單、調撥單。' },
+    { id: 'inv', live: true, name: '庫存系統', short: '庫存', color: '#2F9E5B', deep: '#1d6b3c', desc: '每個款號、尺寸、顏色現在還有多少，什麼時候該補貨、哪些放太久。',
+      pages: [['inv', '即時庫存', '庫存'], ['invFlow', '進銷存', '進銷存'], ['invLow', '補貨提醒', '補貨'], ['invIdle', '多久沒動', '沒動'], ['invAge', '先進先出庫齡', '庫齡'], ['invCount', '盤點', '盤點'], ['invSet', '交貨天數', '交貨'], ['invIdea', '建議', '建議']],
+      ideaDesc: '已經做好的在左邊；下面是還可以再加的項目。', items: [
+      { t: '斷碼提醒', d: '同一款某些尺寸、顏色賣完了，但其他還有很多，客人想買買不到。列出「斷碼」的款號，看要補哪個尺寸，或乾脆出清。', need: '現有的庫存和銷售資料就可以做。', link: ['invLow', '先看補貨提醒'] },
+      { t: '季節備貨建議', d: '內衣有淡旺季：用去年同期每個款號賣了多少，提早一個交貨期提醒要先叫多少貨。', need: '至少一年的銷售資料（已有）＋每家工廠的交貨天數。' },
+      { t: '庫存週轉天數', d: '每個款號、每個大類的庫存平均要幾天才賣得完，越久代表錢壓在倉庫越久。', need: '庫存要準（盤點過的款號越多越準）。', link: ['inv', '先看即時庫存'] },
+      { t: '出清與降價名單', d: '把「很久沒動」「只剩少數客戶在叫」的款號列成名單，建議降價多少、給哪幾位客戶。', need: '現有資料；降價規則要你們決定。', link: ['invIdle', '先看多久沒動'] },
+      { t: '輪流盤點排程', d: '不用一次全盤：賣最多的款號每月盤、普通的每季盤、很少動的每年盤，每週列出這週要盤哪幾款。', need: '每週大約能盤幾款。', link: ['invCount', '到盤點'] },
+      { t: '條碼盤點', d: '用手機相機掃商品條碼，數量自動加 1，盤點更快、不會打錯款號。', need: '商品要有條碼（貼標或吊牌上）。' },
+      { t: '瑕疵、報廢、樣品出庫', d: '不是賣掉、也不是退回工廠，但從倉庫拿走的貨（瑕疵報廢、送樣品、員工購買），登記後庫存才會準。', need: '每次拿貨時登記：款號、尺寸、顏色、件數、原因。' },
+      { t: '客戶訂了還沒出的貨（預留）', d: '客人已經下單但還沒出貨的，先從可以賣的庫存扣掉，避免同一批貨答應兩個客人。', need: '訂單資料（目前系統匯出的是已出貨的單）。' },
+      { t: '多倉與調撥', d: '目前一個倉不用。以後有第二個倉、門市或寄賣點，再分開算各自的庫存和調撥。', need: '倉庫清單、調撥單。' },
+    ] },
+    { id: 'crm', live: true, name: '客戶管理', short: '客戶', color: '#A48BE0', deep: '#6A50BE', desc: '每位客戶的基本資料、可以欠多少錢（信用額度），和之後還可以做的客戶管理項目。',
+      pages: [['crm', '客戶基本資料', '客戶'], ['credit', '信用額度', '額度'], ['crmIdea', '建議', '建議']],
+      ideaDesc: '已經做好的在左邊；下面是還可以再加的項目。', items: [
+      { t: '拜訪與聯絡紀錄', d: '業務每次拜訪、打電話聊了什麼、客人反應、下次什麼時候再去；主管看得到每位業務多久沒去看哪些客人。', need: '業務用手機在客戶資料卡登記（日期、內容、下次拜訪日）。', link: ['crm', '先看客戶基本資料'] },
+      { t: '客戶分級（A／B／C）', d: '依近 12 個月的業績、毛利、付款快慢、退貨率自動分級，給不同的折讓和服務；升級、降級的客戶列出來。', need: '現有銷售資料＋收款登記（付款快慢）；分級標準要你們決定。' },
+      { t: '新客戶追蹤', d: '第一次買的客戶，第 1、3 個月提醒業務回訪，看有沒有第二次、第三次叫貨。', need: '現有銷售資料就可以做。' },
+      { t: '付款習慣', d: '每位客戶平均晚幾天付款、開幾天的支票、有沒有跳票，搭配信用額度看風險。', need: '收款登記要有收款日期、支票到期日（支票到期日已有）。', link: ['credit', '先看信用額度'] },
+      { t: '退貨原因分析', d: '退貨分成瑕疵、尺寸不合、賣不掉、換季，看哪些客戶、哪些款號退最多、為什麼。', need: '退貨時記錄原因（系統的退貨單如果有原因欄位，匯出時一起帶）。' },
+      { t: '專屬條件與合約', d: '每位客戶的特殊折讓、專屬價格、獨家區域、退貨規定、合約到期日，到期前提醒。', need: '目前各客戶談好的條件。' },
+      { t: '業務交接', d: '客戶換業務時，把歷史業績、拜訪紀錄、欠款、特殊條件一起交接，交接日後的業績算新業務。', need: '業務交接名單（總表更新工具已經有「業務交接.csv」）。' },
+      { t: '活動名單', d: '依地區、類型、買過哪些款號挑出客戶名單，發新品或促銷訊息。', need: '客戶的 LINE 或手機（在客戶資料卡填）。' },
+      { t: '客訴紀錄', d: '客人反映的問題、怎麼處理、多久解決，同一個問題重複發生時提醒。', need: '每次客訴登記。' },
     ] },
     { id: 'hr', name: '薪資打卡系統', short: '薪資打卡', color: '#F08C2E', deep: '#b35f10', desc: '上下班打卡、請假加班、排班，到月底自動算薪資和業務獎金。', items: [
       { t: '上下班打卡', d: '用手機打卡（限公司 Wi-Fi 或定位範圍內），忘記打卡可以補登、主管核准。', need: '員工名單、上班地點、班別時間。' },
@@ -102,7 +121,18 @@
       ] },
     ] };
   APPS.push(GOAL);
+  // 每個功能左邊欄位的頁面：[頁面 id, 名稱, 手機上的短名稱]；規劃中的只有「建議」（2026-11-27 使用者要求）
+  APPS.forEach((a) => { if (!a.pages) a.pages = [[a.id, a.gold ? '目標重點' : '建議', a.gold ? '目標' : '建議']]; a.idea = a.pages[a.pages.length - 1][0]; });
   const BY = Object.fromEntries(APPS.map((a) => [a.id, a]));
+  const OF = {}; APPS.forEach((a) => a.pages.forEach(([v]) => { OF[v] = a; }));
+  const PIC = { 建議: '<path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2zM9 19h6v1.6a1.4 1.4 0 0 1-1.4 1.4h-3.2A1.4 1.4 0 0 1 9 20.6z"/>', 目標重點: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="1.8"/>',
+    即時庫存: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7z"/>', 進銷存: '<path d="M3 4h18v4H3zm0 6h18v4H3zm0 6h18v4H3z"/>', 補貨提醒: '<path d="M12 2a6 6 0 0 0-6 6v5l-2 3v1h16v-1l-2-3V8a6 6 0 0 0-6-6zm-2 17a2 2 0 0 0 4 0z"/>',
+    多久沒動: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 5v5.6l4 2.4-1 1.7-5-3V7z"/>', 先進先出庫齡: '<path d="M3 21V10h4v11zm7 0V4h4v17zm7 0v-7h4v7z"/>', 盤點: '<path d="M8 2h8v3H8zM5 4h2v3h10V4h2v18H5zm3 8 2 2 5-5 1.4 1.4L10 16.8 6.6 13.4z"/>',
+    交貨天數: '<path d="M1 5h13v10H1zm13 4h4l4 4v2h-8zM5 19.5a2 2 0 1 1 0-.1zm12 0a2 2 0 1 1 0-.1z"/>', 客戶基本資料: '<path d="M3 4h18v16H3zm3 3v4h5V7zm7 1v2h5V8zm0 4v2h5v-2zm-7 3v2h12v-2z"/>', 信用額度: '<path d="M2 5h20v14H2zm2 2v2h16V7zm0 5v5h16v-5zm2 2h5v1.6H6z"/>' };
+  function navHtml(id, esc) {
+    const a = BY[id]; if (!a) return '';
+    return `<span class="tg-label">${esc(a.name)}</span>` + a.pages.map(([v, l, sh]) => `<a href="#${v}" data-view="${v}"><svg viewBox="0 0 24 24">${PIC[l] || PIC.建議}</svg><span class="t-long">${esc(l)}</span><span class="t-short">${esc(sh || l)}</span></a>`).join('');
+  }
   const ic = (id, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[id]}</svg>`;
 
   // 主選單右邊的小方塊
@@ -110,7 +140,7 @@
     return APPS.map((a) => `<a class="mini-app${a.gold ? ' gold' : ''}" href="#${a.id}" data-go="${a.id}" style="--pa:${a.color};--pa-deep:${a.deep}"><span class="mini-ic">${ic(a.id)}</span><span class="mini-t"><b><span class="mt-l">${esc(a.name)}</span><span class="mt-s">${esc(a.short)}</span></b><small>${a.gold ? '公司藍圖' : a.live ? '已啟用' : '規劃中'}</small></span></a>`).join('');
   }
   function render(view, X) {
-    const a = BY[view]; if (!a) return;
+    const a = OF[view]; if (!a) return;
     const el = X.$('#view-' + view);
     el.style.setProperty('--pa', a.color); el.style.setProperty('--pa-deep', a.deep);
     const open = X.S.planOpen || (X.S.planOpen = {});
@@ -120,7 +150,7 @@
           <div class="goal-list">${g.items.map(([t, d]) => `<div class="goal-item"><b>${X.esc(t)}</b><span>${X.esc(d)}</span></div>`).join('')}</div></div>`).join('')}`;
       el.onclick = null; return;
     }
-    el.innerHTML = `<div class="view-head plan-head"><span class="plan-ic">${ic(a.id)}</span><div><h1>${X.esc(a.name)} <span class="plan-tag">規劃中</span></h1><p class="sub">${X.esc(a.desc)}</p></div></div>
+    el.innerHTML = `<div class="view-head plan-head"><span class="plan-ic">${ic(a.id)}</span><div><h1>${X.esc(a.live ? a.name + '・建議' : a.name)} <span class="plan-tag">${a.live ? '還可以再加' : '規劃中'}</span></h1><p class="sub">${X.esc(a.ideaDesc || a.desc)}</p></div></div>
       <p class="hint">下面是先放好的細項，點一項看它要做什麼、需要哪些資料。哪一項想先做、或要加減項目，跟我說就好。</p>
       <div class="plan-grid">${a.items.map((it, i) => {
         const k = a.id + i, on = !!open[k];
@@ -135,5 +165,5 @@
       const k = h.parentElement.dataset.k; open[k] = !open[k]; render(view, X);
     };
   }
-  root.Plans = { APPS, VIEWS: APPS.map((a) => a.id), BY, miniTiles, render, icon: ic };
+  root.Plans = { APPS, VIEWS: Object.keys(OF), BY, OF, appOf: (v) => (OF[v] ? OF[v].id : null), navHtml, miniTiles, render, icon: ic };
 })(window);

@@ -268,7 +268,7 @@
     // 信用額度（js/credit.js）：只算有收款登記的客戶（沒登記的是估的，不放提醒）
     if (root.Credit) {
       const ov = root.Credit.compute(E, S.meta).list.filter((c) => c.active && c.over);
-      if (ov.length) alerts.push({ k: 'credit', lv: 'bad', t: `${ov.length} 位客戶欠款超過信用額度（超過合計 ${fmt.big(ov.reduce((t, c) => t + c.owe - c.limit, 0))}）`, s: '到「應收實收帳款」→「信用額度」看是哪幾位。' });
+      if (ov.length) alerts.push({ k: 'credit', lv: 'bad', t: `${ov.length} 位客戶欠款超過信用額度（超過合計 ${fmt.big(ov.reduce((t, c) => t + c.owe - c.limit, 0))}）`, s: '到「客戶管理」→「信用額度」看是哪幾位。' });
     }
 
     // ---------- 缺少的資料與說明 ----------

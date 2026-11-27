@@ -1178,7 +1178,10 @@ body[data-app="home"] .brand .mk-sales, body[data-app="home"] .brand .nm-sales {
 }
 /* 規劃中功能的側欄：跟主選單一樣只有主選單和設定，顏色用各自的顏色 */
 body.plan-app .tab-group.g1, body.plan-app .tab-group.g2, body.plan-app .tab-group.g3, body.plan-app .tab-group.g5, body.plan-app .tab-group.g6 { display: none !important; }
-body.plan-app .brand .mk-home, body.plan-app .brand .nm-home { display: inline; }
+body.plan-app .brand .mk-home, body.plan-app .brand .nm-plan { display: inline; }
+.brand .nm-plan { display: none; } body.plan-app .brand .nm-home { display: none; }
+body:not(.plan-app) .tab-group.gp { display: none !important; }
+[data-theme="indigo"] body.plan-app .tab-group.gp { background: rgba(0,0,0,.2); }
 body.plan-app .brand .mk-sales, body.plan-app .brand .nm-sales { display: none; }
 [data-theme="indigo"] body.plan-app .nav { background: linear-gradient(180deg, var(--pa-deep) 0%, var(--pa) 100%); }
 [data-theme="indigo"] body.plan-app .tabs a { color: #fff; }
@@ -1233,3 +1236,10 @@ body.plan-app main { --primary: var(--pa-deep); }
 #creditBody td small.muted, #view-inv td small.muted:not(.inline) { display: block; font-size: .78rem; }
 .cr-in.man { border-color: var(--ar-y, #e0a800); background: color-mix(in srgb, var(--ar-y, #e0a800) 12%, var(--surface)); }
 @media (max-width: 760px) { .inv-tabs { display: flex; } .inv-tabs button { flex: 1 1 30%; padding: 8px 4px; } }
+/* 客戶管理（2026-11-27） */
+.crm-card { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 14px; }
+.crm-card label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--ink-2); }
+.crm-card input, .crm-card textarea, .crm-visit input { padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 16px; font-family: inherit; }
+.crm-visit { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; } .crm-visit input[name=t] { flex: 1 1 220px; }
+.idle-f { flex-wrap: wrap; margin-bottom: 12px; } .idle-f button b { margin-left: 4px; }
+.idle-f button.on { background: var(--pa, var(--primary)); color: #fff; }

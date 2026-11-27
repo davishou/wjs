@@ -75,10 +75,10 @@
   }
 
   // ---------- 導覽 ----------
-  const VIEWS = ['home', 'overview', 'board', 'dashboard', 'compare', 'reps', 'customers', 'products', 'recv', 'recvA', 'credit', 'buy', 'buyV', 'buyP', 'buyO', 'report', 'pivot', 'data', ...Plans.VIEWS];
+  const VIEWS = ['home', 'overview', 'board', 'dashboard', 'compare', 'reps', 'customers', 'products', 'recv', 'recvA', 'buy', 'buyV', 'buyP', 'buyO', 'report', 'pivot', 'data', ...Plans.VIEWS];
   // 兩個「應用」分開（2026-11-11 使用者要求，像 Odoo 的首頁）：銷售分析（藍）、應收實收帳款（黃）。
   // 首頁、資料與設定兩邊共用，沿用目前所在的應用；其他頁面決定是哪一個應用。左側選單只顯示目前應用的頁面。
-  const AR_VIEWS = ['recv', 'recvA', 'credit'];
+  const AR_VIEWS = ['recv', 'recvA'];
   const BUY_VIEWS = Buy.VIEWS; // 進貨分析（紅、工廠圖示，2026-11-17）
   function setApp(app) {
     S.app = app; store.set('app', app);
@@ -92,18 +92,20 @@
     const P = Plans.BY[app]; // 規劃中的功能（庫存、薪資打卡、全球化、研發、行銷）：顏色跟著各自的顏色
     document.body.classList.toggle('plan-app', !!P);
     if (P) { document.body.style.setProperty('--pa', P.color); document.body.style.setProperty('--pa-deep', P.deep); }
+    $('#navPlan').innerHTML = P ? Plans.navHtml(app, esc) : ''; // 左邊欄位：這個功能的頁面＋「建議」（2026-11-27）
+    $('#nmPlan').textContent = P ? P.name : '';
     document.title = app === 'home' ? 'WJ商業系統' : 'WJ商業系統・' + (P ? P.name : app === 'ar' ? '應收實收帳款' : app === 'buy' ? '進貨分析' : '銷售分析'); // 分頁／程式視窗標題（2026-11-18 使用者要求：系統名稱在前）
   }
   function go(view, { boot = false } = {}) {
     if (!VIEWS.includes(view)) view = 'home';
     // 還沒有資料：首頁可以開（2026-11-17 使用者在新電腦按「所有功能」以為壞了）；其他頁面帶到資料與設定，並說明原因。剛打開網站時直接到資料與設定
-    if (!S.E && view !== 'data' && (boot || (view !== 'home' && !Plans.BY[view]))) { // 規劃中的功能沒有資料也能看
+    if (!S.E && view !== 'data' && (boot || (view !== 'home' && !Plans.appOf(view)))) { // 規劃中的功能沒有資料也能看
       if (!boot && view !== 'home') toast('這台裝置還沒有資料。請先在「更新資料」匯入（電腦），或開啟資料包（手機）；想先看看畫面可以按「看示範資料」', 6000);
       view = 'data';
     }
     if (AR_VIEWS.includes(view)) setApp('ar');
     else if (BUY_VIEWS.includes(view)) setApp('buy');
-    else if (Plans.BY[view]) setApp(view);
+    else if (Plans.appOf(view)) setApp(Plans.appOf(view));
     else if (view === 'home') setApp('home'); // 主選單是自己的一個功能（黑色側欄）
     else if (view !== 'data') setApp('sales');
     else setApp(S.app); // 資料與設定：沿用目前所在的功能
@@ -117,10 +119,16 @@
   }
   function renderView() {
     if (S.view === 'home') { renderHome(); return; }
-    if (S.view === 'inv') { Inv.render(invCtx()); return; }
-    if (Plans.BY[S.view]) { Plans.render(S.view, { S, $, esc, go }); return; }
+    if (Plans.appOf(S.view)) { // 庫存系統、客戶管理、規劃中的功能
+      $$('.plan-view').forEach((s) => { if (s.id !== 'view-' + S.view) s.innerHTML = ''; }); // 同一套 id 只留一份
+      if (/^inv/.test(S.view) && S.view !== 'invIdea') Inv.render(invCtx(), S.view);
+      else if (S.view === 'crm') Crm.render(crmCtx());
+      else if (S.view === 'credit') { if (S.E) Credit.render({ ...buyCtx(), toast, saveMetaLight }); else $('#creditBody').innerHTML = '<div class="panel"><p class="empty">還沒有資料。到「資料與設定」匯入銷售資料（或按「看示範資料」）就能算信用額度。</p></div>'; }
+      else Plans.render(S.view, { S, $, esc, go });
+      return;
+    }
     if (!S.E) { renderData(); return; }
-    (({ overview: renderToday, board: renderBoard, dashboard: renderDashboard, compare: renderCompare, reps: renderReps, report: renderReport, pivot: renderPivot, customers: renderCustomers, products: renderProducts, recv: () => Recv.renderEntry(recvCtx()), recvA: () => Recv.renderAnalysis(recvCtx()), credit: () => Credit.render({ ...buyCtx(), toast, saveMetaLight }),
+    (({ overview: renderToday, board: renderBoard, dashboard: renderDashboard, compare: renderCompare, reps: renderReps, report: renderReport, pivot: renderPivot, customers: renderCustomers, products: renderProducts, recv: () => Recv.renderEntry(recvCtx()), recvA: () => Recv.renderAnalysis(recvCtx()),
       buy: () => Buy.renderHome(buyCtx()), buyV: () => Buy.renderVend(buyCtx()), buyP: () => Buy.renderProd(buyCtx()), buyO: () => Buy.renderOrders(buyCtx()), data: renderData })[S.view] || renderToday)();
   }
 
@@ -415,6 +423,7 @@
     if (!S._credit || S._credit.E !== S.E || S._credit.meta !== S.meta) S._credit = { E: S.E, meta: S.meta, map: new Map(Credit.compute(S.E, S.meta).list.map((x) => [x.code, x])) };
     return S._credit.map.get(String(code || '').trim()) || null;
   }
+  const crmCtx = () => ({ ...buyCtx(), go, toast, saveMetaLight, creditOf, custColor });
   const invCtx = () => ({ ...buyCtx(), go, toast, inv: invData, saveInv, colorOf });
 
   const recvCtx = () => ({ S, E: S.E, $, $$, esc, fmt, nf0, ymLabel, Charts, table, go, downloadCsv, saveRecv, importRecv, custList, bkClick, bkCheck, bkPaint, custByCode: () => { custList(); return S.E ? S.E._custByCode : new Map(); } });
@@ -1881,6 +1890,7 @@
     $('#demoStart').addEventListener('click', () => { startDemo().catch((e) => toast('示範資料載入失敗：' + e.message)); });
     $('#demoExit').addEventListener('click', exitDemo);
     $$('.tabs a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); go(a.dataset.view); }));
+    $('#navPlan').addEventListener('click', (e) => { const a = e.target.closest('a[data-view]'); if (a) { e.preventDefault(); go(a.dataset.view); } });
     window.addEventListener('hashchange', () => go(location.hash.slice(1) || 'home'));
     // 視窗大小改變：圖跟著重畫
     const redrawOf = { board: () => window.__board, overview: () => window.__today, compare: () => window.__cmp, reps: () => window.__reps };

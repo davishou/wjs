@@ -123,30 +123,35 @@
   }
 
   // ---------- 畫面 ----------
-  const TABS = [['now', '即時庫存'], ['flow', '進銷存'], ['low', '補貨提醒'], ['age', '庫齡與滯銷'], ['count', '盤點'], ['set', '交貨天數']];
+  // 每一頁是左邊欄位的一項（2026-11-27 使用者要求，原本是頁面上方的分頁）
+  const PAGES = { inv: ['now', '即時庫存'], invFlow: ['flow', '進銷存'], invLow: ['low', '補貨提醒'], invIdle: ['idle', '多久沒動'], invAge: ['age', '先進先出庫齡'], invCount: ['count', '盤點'], invSet: ['set', '交貨天數'] };
   const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.6 2.6 6.4v11.2L12 22.4l9.4-4.8V6.4zm0 2.3 6.6 3.4-2.5 1.3-6.6-3.4zM5 7.3l6.6 3.4v8.9L5 16.2zm8.4 12.3v-8.9l2.4-1.2v3.2l2.4-1.2V8.3L19 8v8.2z"/></svg>';
 
-  function render(X) {
+  function render(X, view) {
     const { S, $, esc } = X;
-    const el = $('#view-inv');
+    view = PAGES[view] ? view : 'inv';
+    const [tab, title] = PAGES[view];
+    const el = $('#view-' + view);
     const I = X.inv();
-    const tab = (S.inv = S.inv || { tab: 'now', q: '', big: '' }).tab;
-    const head = `<div class="view-head plan-head"><span class="plan-ic">${ICON}</span><div><h1>庫存系統</h1>
-      <p class="sub">${I ? `從 ${EM().dayLabel(I.start)} 開始算（手上資料開始的那天，那天以前當作 0；盤點過的從盤點數量重新算），算到 ${EM().dayLabel(I.refD)}。一個倉。金額用最近一次的進貨價。` : '進貨、出貨相減算出來的庫存。'}</p></div></div>`;
-    if (!I) {
+    S.inv = S.inv || { q: '', big: '' };
+    const sub = tab === 'idle' ? '每個款號最後一次出貨／進貨是什麼時候、近一年賣了幾次、還有幾位客戶在叫、哪一年開始賣。只看進出紀錄，不管庫存準不準。'
+      : tab === 'age' ? '先進先出算的「剩下的貨放多久了」。庫存不準時參考就好，要看真的多久沒動請看「多久沒動」。'
+      : I ? `從 ${EM().dayLabel(I.start)} 開始算（手上資料開始的那天，那天以前當作 0；盤點過的從盤點數量重新算），算到 ${EM().dayLabel(I.refD)}。一個倉。金額用最近一次的進貨價。` : '進貨、出貨相減算出來的庫存。';
+    const head = `<div class="view-head plan-head"><span class="plan-ic">${ICON}</span><div><h1>${title}</h1><p class="sub">${sub}</p></div></div>`;
+    if (!I && !(tab === 'idle' && S.E)) {
       el.innerHTML = head + `<div class="panel"><p class="empty">${S.E ? '還沒有廠商進貨資料。' : '還沒有資料。'}庫存要用「銷售分析」的出貨、退貨，加上「進貨分析」的進貨、退回工廠才算得出來。到「資料與設定」匯入 ${S.E ? 'JMSINC、JMSIBK' : 'JMSSAL、JMSSBK、JMSINC、JMSIBK'}。</p><p><button class="btn primary" data-go="data">到資料與設定</button></p></div>`;
       el.onclick = (e) => { const b = e.target.closest('[data-go]'); if (b) X.go(b.dataset.go); };
       return;
     }
-    const bigs = [...new Set(I.list.map((o) => o.big))].sort();
-    el.innerHTML = head + `<div class="seg inv-tabs" role="tablist">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
-      ${['now', 'flow', 'low', 'age'].includes(tab) ? `<div class="toolbar"><input type="search" id="ivQ" placeholder="搜尋款號、類別或廠商" value="${esc(S.inv.q)}">
+    const src = I ? I.list : [];
+    const bigs = tab === 'idle' ? [...new Set(S.E.ds.str.big.dict)].filter(Boolean).sort() : [...new Set(src.map((o) => o.big))].sort();
+    el.innerHTML = head + `${['now', 'flow', 'low', 'age', 'idle'].includes(tab) ? `<div class="toolbar"><input type="search" id="ivQ" placeholder="搜尋款號、類別或廠商" value="${esc(S.inv.q)}">
         <select id="ivBig"><option value="">全部大類</option>${bigs.map((b) => `<option ${b === S.inv.big ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></div>` : ''}
       <div id="ivBody"></div>`;
-    el.onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { S.inv.tab = b.dataset.tab; render(X); } };
+    el.onclick = null;
     const q = $('#ivQ');
     if (q) { let t; q.oninput = () => { clearTimeout(t); t = setTimeout(() => { S.inv.q = q.value.trim(); body(); }, 200); }; $('#ivBig').onchange = (e) => { S.inv.big = e.target.value; body(); }; }
-    const body = () => ({ now: tNow, flow: tFlow, low: tLow, age: tAge, count: tCount, set: tSet })[tab](X, I, $('#ivBody'), filtered(X, I));
+    const body = () => ({ now: tNow, flow: tFlow, low: tLow, age: tAge, count: tCount, set: tSet, idle: tIdle })[tab](X, I, $('#ivBody'), I ? filtered(X, I) : []);
     body();
   }
   function filtered(X, I) {
@@ -263,6 +268,91 @@
     window.__invAge = { slow: slow.length, old: old.length };
   }
 
+  // ===== 多久沒動（2026-11-27 使用者要求）=====
+  // 公司的貨是賣完才再叫，庫存也不準，所以不用先進先出；直接看每個款號最後一次出貨／進貨、近一年賣幾次、還有幾位客戶在叫、哪一年開始賣。
+  function idleData(E, BE, I) {
+    const ds = E.ds, dn = EM().dayNum;
+    const st = ds.str.style, ord = ds.str.ord, cu = ds.str.cust, catD = ds.str.cat, bigD = ds.str.big;
+    const refD = I ? I.refD : (E.maxDate || E.maxYm * 100 + 28), R = dn(refD);
+    const dataStart = (E.minDate || E.minYm * 100 + 1);
+    const m = new Map();
+    const get = (name) => { let a = m.get(name); if (!a) m.set(name, (a = { style: name, cat: '', big: '', first: 0, lastOut: 0, lastRet: 0, lastIn: 0, lastBk: 0, o12: new Set(), c12: new Set(), c24: new Set(), q12: 0, q24: 0 })); return a; };
+    for (let i = 0; i < ds.n; i++) {
+      const a = get(st.dict[st.codes[i]]);
+      const d = (ds.num.date && ds.num.date[i]) || ds.num.ym[i] * 100 + 15, k = R - dn(d);
+      if (!a.cat) { a.cat = catD.dict[catD.codes[i]]; a.big = bigD.dict[bigD.codes[i]]; }
+      if (ds.src[i]) { if (d > a.lastRet) a.lastRet = d; if (k < 365) a.q12 -= ds.num.sold[i]; else if (k < 730) a.q24 -= ds.num.sold[i]; continue; }
+      if (!a.first || d < a.first) a.first = d;
+      if (d > a.lastOut) a.lastOut = d;
+      if (k < 365) { a.o12.add(ord.codes[i]); a.c12.add(cu.codes[i]); a.q12 += ds.num.sold[i]; }
+      else if (k < 730) { a.c24.add(cu.codes[i]); a.q24 += ds.num.sold[i]; }
+    }
+    if (BE) for (let i = 0; i < BE.n; i++) {
+      const a = get(BE.style[i]); const d = BE.c.date[i] || BE.ym[i] * 100 + 15;
+      if (!a.cat) { a.cat = BE.cat[i]; a.big = BE.big[i]; }
+      if (BE.src[i]) { if (d > a.lastBk) a.lastBk = d; } else if (d > a.lastIn) a.lastIn = d;
+    }
+    const stock = I ? new Map(byStyle(I.list).map((x) => [x.style, x.q])) : null;
+    const y0 = Math.floor(dataStart / 10000);
+    return { refD, dataStart, list: [...m.values()].map((a) => {
+      const last = Math.max(a.lastOut, a.lastRet, a.lastIn, a.lastBk);
+      const r = { ...a, o12: a.o12.size, c12: a.c12.size, c24: a.c24.size, last, idle: last ? R - dn(last) : null,
+        outIdle: a.lastOut ? R - dn(a.lastOut) : null, stock: stock ? stock.get(a.style) ?? null : null,
+        startY: a.first ? Math.floor(a.first / 10000) : null, early: a.first ? dn(a.first) - dn(dataStart) <= 31 : false };
+      r.f = { half: r.idle != null && r.idle >= 180, year: r.idle != null && r.idle >= 365, rare: r.o12 > 0 && r.o12 <= 4, few: r.c12 > 0 && r.c12 <= 2, none: !a.first };
+      return r;
+    }), y0 };
+  }
+  const yearL = (rocY) => `${rocY + 1911}（${rocY}）`;
+  const IDLE_F = [['all', '全部'], ['half', '半年以上沒動'], ['year', '一年以上沒動'], ['rare', '近一年只出貨 1～4 次'], ['few', '只剩 1～2 位客戶在叫'], ['none', '沒有賣出紀錄']];
+  function tIdle(X, I, el) {
+    const { S, esc, fmt, nf0 } = X;
+    const D = idleData(S.E, S.BE, I);
+    const F = (S.invIdle = S.invIdle || { f: 'all', sort: { key: 'idle', dir: -1 } });
+    const { q, big } = S.inv, qs = (q || '').toLowerCase();
+    const base = D.list.filter((r) => (!big || r.big === big) && (!qs || (r.style + ' ' + r.cat).toLowerCase().includes(qs)));
+    const cnt = Object.fromEntries(IDLE_F.map(([k]) => [k, k === 'all' ? base.length : base.filter((r) => r.f[k]).length]));
+    const rows = X.sortRows(F.f === 'all' ? base : base.filter((r) => r.f[F.f]), F.sort, (r) => { const v = r[F.sort.key]; return v == null ? (F.sort.dir < 0 ? -1 : 1e12) : v; });
+    el.innerHTML = `<div class="seg idle-f">${IDLE_F.map(([k, l]) => `<button data-f="${k}" class="${k === F.f ? 'on' : ''}">${l} <b>${nf0.format(cnt[k])}</b></button>`).join('')}</div>
+      <div class="panel"><div class="panel-head"><h2>${esc(IDLE_F.find((x) => x[0] === F.f)[1])}（${nf0.format(rows.length)} 個款號）</h2><button class="btn" id="idCsv">匯出 CSV</button></div>
+      <p class="hint">算到 ${EM().dayLabel(D.refD)}。「多久沒動」= 離最後一次出貨、客人退貨、進貨或退回工廠過了幾天。「開始賣」= 資料裡第一次出貨的年份；資料是從 ${EM().dayLabel(D.dataStart)} 開始，所以一開始就有在賣的寫「${D.y0 + 1911} 以前」。點一列看還有哪些客戶在叫。</p>
+      <div class="table-wrap" id="idTable"></div></div>`;
+    const dd = (v) => (v == null ? '—' : nf0.format(v) + ' 天');
+    const cols = [{ key: 'style', label: '款號' }, { key: 'cat', label: '類別' },
+      { key: 'first', label: '開始賣', render: (r) => (!r.first ? '<span class="muted">沒有賣出紀錄</span>' : r.early ? `${D.y0 + 1911} 以前` : yearL(r.startY)) },
+      { key: 'idle', label: '多久沒動', n: 1, render: (r) => `<span class="${r.f.year ? 'bad' : r.f.half ? 'soon' : ''}">${dd(r.idle)}</span>` },
+      { key: 'lastOut', label: '最後出貨', render: (r) => dayL(r.lastOut) }, { key: 'lastIn', label: '最後進貨', render: (r) => dayL(r.lastIn) },
+      { key: 'o12', label: '近一年出貨次數', n: 1, render: (r) => `<span class="${r.f.rare ? 'soon' : ''}">${nf0.format(r.o12)}</span>` },
+      { key: 'q12', label: '近一年件數', n: 1, fmt: 'int' },
+      { key: 'c12', label: '近一年客戶數', n: 1, render: (r) => `<span class="${r.f.few ? 'soon' : ''}">${nf0.format(r.c12)}</span><small class="muted">前一年 ${nf0.format(r.c24)}</small>` },
+      ...(I ? [{ key: 'stock', label: '帳上庫存', n: 1, render: (r) => (r.stock == null ? '—' : fmt.int(r.stock)) }] : [])];
+    X.table(X.$('#idTable'), cols, rows, { limit: 100, sort: F.sort, onSort: (k) => { F.sort = X.toggleSort(F.sort, k); tIdle(X, I, el); }, onRow: (r) => openIdle(X, r, D), empty: '沒有符合的款號' });
+    el.querySelector('.idle-f').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { F.f = b.dataset.f; tIdle(X, I, el); } };
+    X.$('#idCsv').onclick = () => X.downloadCsv('多久沒動.csv', ['款號', '類別', '大類', '開始賣', '多久沒動(天)', '最後出貨', '最後進貨', '近一年出貨次數', '近一年件數', '近一年客戶數', '前一年客戶數', '帳上庫存'],
+      rows.map((r) => [r.style, r.cat, r.big, !r.first ? '' : r.early ? `${D.y0 + 1911} 以前` : r.startY + 1911, r.idle ?? '', dayL(r.lastOut), dayL(r.lastIn), r.o12, r.q12, r.c12, r.c24, r.stock ?? '']));
+    window.__invIdle = cnt; // 測試用
+  }
+  // 這個款號：還有哪些客戶在叫（近兩年）
+  function openIdle(X, r, D) {
+    const { S, esc, nf0, fmt } = X, ds = S.E.ds, dn = EM().dayNum, R = dn(D.refD);
+    const st = ds.str.style, cu = ds.str.cust, cn = ds.str.cname, ord = ds.str.ord;
+    const sc = st.dict.indexOf(r.style), m = new Map();
+    for (let i = 0; i < ds.n; i++) {
+      if (st.codes[i] !== sc || ds.src[i]) continue;
+      const d = (ds.num.date && ds.num.date[i]) || ds.num.ym[i] * 100 + 15, k = R - dn(d);
+      const c = cu.codes[i]; let a = m.get(c);
+      if (!a) m.set(c, (a = { code: cu.dict[c], name: cn.dict[cn.codes[i]], last: 0, first: d, o12: new Set(), q12: 0, q24: 0 }));
+      if (d > a.last) a.last = d; if (d < a.first) a.first = d;
+      if (k < 365) { a.o12.add(ord.codes[i]); a.q12 += ds.num.sold[i]; } else if (k < 730) a.q24 += ds.num.sold[i];
+    }
+    const L = [...m.values()].sort((a, b) => b.last - a.last);
+    X.openDrawer(`款號 ${r.style}`, `${r.cat || ''}・${r.idle == null ? '' : '已經 ' + nf0.format(r.idle) + ' 天沒動'}`, X.kpiHtml([
+      { k: '開始賣', v: !r.first ? '—' : r.early ? `${D.y0 + 1911} 以前` : String(r.startY + 1911) }, { k: '近一年出貨', v: nf0.format(r.o12) + ' 次', d: fmt.int(r.q12) + ' 件' },
+      { k: '近一年客戶', v: nf0.format(r.c12) + ' 位', d: `前一年 ${nf0.format(r.c24)} 位` }, { k: '最後出貨', v: dayL(r.lastOut) }]) +
+      `<h3>買過這款的客戶（${nf0.format(L.length)} 位，最近買的在上面）</h3><div class="table-wrap"><table class="dt"><thead><tr><th>代號</th><th>客戶</th><th>最後一次</th><th class="n">近一年次數</th><th class="n">近一年件數</th><th class="n">前一年件數</th></tr></thead><tbody>
+      ${L.slice(0, 80).map((a) => `<tr><td>${esc(a.code)}</td><td>${esc(a.name)}</td><td>${dayL(a.last)}</td><td class="n">${nf0.format(a.o12.size)}</td><td class="n">${fmt.int(a.q12)}</td><td class="n">${fmt.int(a.q24)}</td></tr>`).join('')}</tbody></table></div>`);
+  }
+
   // ===== 盤點 =====
   const todayRoc = () => { const n = new Date(); return (n.getFullYear() - 1911) * 10000 + (n.getMonth() + 1) * 100 + n.getDate(); };
   function parseRoc(t) { const m = String(t || '').replace(/\s/g, '').match(/^(\d{2,3})[/.\-年]?(\d{1,2})[/.\-月]?(\d{1,2})日?$/); if (!m) return 0; const d = +m[1] * 10000 + +m[2] * 100 + +m[3]; return +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 ? d : 0; }
@@ -333,5 +423,5 @@
     };
   }
 
-  root.Inv = { build, byStyle, monthly, render, ICON, SEP, parseRoc };
+  root.Inv = { build, byStyle, monthly, render, idleData, ICON, SEP, parseRoc, PAGES };
 })(window);

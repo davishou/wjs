@@ -52,7 +52,7 @@
       <svg class="brand-mark mk-ar" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14"/><text x="16" y="22.5" text-anchor="middle" font-size="19" font-weight="800" font-family="Arial, sans-serif" fill="var(--ar-y-ink)">$</text></svg>
       <svg class="brand-mark mk-buy" viewBox="0 0 24 24" aria-hidden="true"><path d="M1.2 22.6V7.4l5.6 3.4V7.4l5.6 3.4V7.4l5.6 3.4V3.6h4.2v19z"/><rect x="3.4" y="13.2" width="3" height="2.8" class="win"/><rect x="9" y="13.2" width="3" height="2.8" class="win"/><rect x="14.6" y="13.2" width="3" height="2.8" class="win"/><rect x="3.4" y="18" width="3" height="2.8" class="win"/><rect x="9" y="18" width="3" height="2.8" class="win"/><rect x="14.6" y="18" width="3" height="2.8" class="win"/></svg>
       <img class="brand-mark mk-home" src="icons/favicon-64.png" alt="">
-      <div class="brand-text"><strong><span class="nm-home">WJ商業系統</span><span class="nm-sales">銷售分析</span><span class="nm-ar">應收實收帳款</span><span class="nm-buy">進貨分析</span></strong><span id="brandSub">尚未載入資料</span></div>
+      <div class="brand-text"><strong><span class="nm-home">WJ商業系統</span><span class="nm-sales">銷售分析</span><span class="nm-ar">應收實收帳款</span><span class="nm-buy">進貨分析</span><span class="nm-plan" id="nmPlan"></span></strong><span id="brandSub">尚未載入資料</span></div>
     </div>
     <nav class="tabs">
       <div class="tab-group g0">
@@ -72,7 +72,6 @@
       <div class="tab-group g5"><span class="tg-label">應收帳款</span>
         <a href="#recv" data-view="recv"><svg viewBox="0 0 24 24"><path d="M3 4h18v4H3zm0 6h8v10H3zm10 0h8v4h-8zm0 6h8v4h-8z"/></svg><span class="t-long">收款登記</span><span class="t-short">收款</span></a>
         <a href="#recvA" data-view="recvA"><svg viewBox="0 0 24 24"><path d="M3 21V3h2v16h16v2zm4-4v-6h3v6zm5 0V7h3v10zm5 0v-3h3v3z"/></svg><span class="t-long">應收分析</span><span class="t-short">應收</span></a>
-        <a href="#credit" data-view="credit"><svg viewBox="0 0 24 24"><path d="M2 5h20v14H2zm2 2v2h16V7zm0 5v5h16v-5zm2 2h5v1.6H6z"/></svg><span class="t-long">信用額度</span><span class="t-short">額度</span></a>
       </div>
       <div class="tab-group g6"><span class="tg-label">進貨</span>
         <a href="#buy" data-view="buy"><svg viewBox="0 0 24 24"><path d="M1.2 22.6V7.4l5.6 3.4V7.4l5.6 3.4V7.4l5.6 3.4V3.6h4.2v19z"/></svg><span>概況</span></a>
@@ -84,6 +83,7 @@
         <a href="#report" data-view="report"><svg viewBox="0 0 24 24"><path d="M4 20h16v2H2V2h2zm2-3V9h3v8zm5 0V4h3v13zm5 0v-6h3v6z"/></svg><span class="t-long">圖表報告</span><span class="t-short">報告</span></a>
         <a href="#pivot" data-view="pivot"><svg viewBox="0 0 24 24"><path d="M3 3h18v4H3zm0 6h5v12H3zm7 0h11v12H10z"/></svg><span class="t-long">樞紐分析</span><span class="t-short">樞紐</span></a>
       </div>
+      <div class="tab-group gp" id="navPlan"></div>
       <div class="tab-group g4"><span class="tg-label">設定</span>
         <a href="#data" data-view="data"><svg viewBox="0 0 24 24"><path d="M12 3C7 3 3 4.8 3 7v10c0 2.2 4 4 9 4s9-1.8 9-4V7c0-2.2-4-4-9-4zm0 2c4.4 0 7 1.4 7 2s-2.6 2-7 2-7-1.4-7-2 2.6-2 7-2zm7 12c0 .6-2.6 2-7 2s-7-1.4-7-2v-2.3c1.6.8 4.1 1.3 7 1.3s5.4-.5 7-1.3zm0-5c0 .6-2.6 2-7 2s-7-1.4-7-2V9.7c1.6.8 4.1 1.3 7 1.3s5.4-.5 7-1.3z"/></svg><span class="t-long">資料與設定</span><span class="t-short">設定</span></a>
       </div>
@@ -184,7 +184,7 @@
       <div id="recvABody"></div>
     </section>
     <section class="view" id="view-credit" hidden>
-      <div class="view-head"><div><h1>信用額度</h1><p class="sub">每位客戶可以欠多少（近 12 個月平均每月淨銷售 × 2，可以手動改），和目前欠了多少。</p></div></div>
+      <div class="view-head"><div><h1>信用額度</h1><p class="sub">客戶管理：每位客戶可以欠多少（近 12 個月平均每月淨銷售 × 2，可以手動改），和目前欠了多少。</p></div></div>
       <div id="creditBody"></div>
     </section>
     <!-- 樞紐分析 -->
@@ -302,6 +302,15 @@
 
     <!-- 規劃中的功能（js/plan.js 畫內容）-->
     <section class="view plan-view" id="view-inv" hidden></section>
+    <section class="view plan-view" id="view-invFlow" hidden></section>
+    <section class="view plan-view" id="view-invLow" hidden></section>
+    <section class="view plan-view" id="view-invIdle" hidden></section>
+    <section class="view plan-view" id="view-invAge" hidden></section>
+    <section class="view plan-view" id="view-invCount" hidden></section>
+    <section class="view plan-view" id="view-invSet" hidden></section>
+    <section class="view plan-view" id="view-invIdea" hidden></section>
+    <section class="view plan-view" id="view-crm" hidden></section>
+    <section class="view plan-view" id="view-crmIdea" hidden></section>
     <section class="view plan-view" id="view-hr" hidden></section>
     <section class="view plan-view" id="view-glb" hidden></section>
     <section class="view plan-view" id="view-lab" hidden></section>
@@ -424,6 +433,7 @@
 <script src="js/buy.js"></script>
 <script src="js/inv.js"></script>
 <script src="js/credit.js"></script>
+<script src="js/crm.js"></script>
 <script src="js/plan.js"></script>
 <script src="js/app.js"></script>
 </body>
