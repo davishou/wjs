@@ -1266,3 +1266,4 @@ button.sw-dot.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface
 .fin-t tbody.ref th[colspan] { padding-top: 16px; color: var(--ink-2); font-size: .85rem; }
 .fin-t tbody.ref td, .fin-t tbody.ref th { color: var(--ink-2); }
 .table-wrap.tw-free { max-height: none; }
+.est-notes { margin-top: 10px; font-size: .88rem; color: var(--ink-2); } .est-notes ul { margin: 4px 0 0 1.2em; padding: 0; }

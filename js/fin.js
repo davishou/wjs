@@ -2,16 +2,16 @@
 //   資料：S.meta.fin = { v: 1, pl: {年: [{label, sub, v, rate, est}]}, ar: {年: [{title, rep, region, ar, ret, bu, disc, tax, other, paid, adj}]}, exp: {年: [{name, amt}]}, rate: {年: 自己改的成本率}, src }
 //   來源：使用者的年報 Excel（「年報表」「應收帳款總表」「費用」三張）；Excel 沒有的年份用網站的收款登記（S.meta.recv）加總。
 //   損益表照使用者 Excel 的算法：
-//     營業收入 = 應收帳款合計；退貨 = 退貨合計；銷貨折讓 = 折率 + 補價
-//     營業成本 = 營業收入 × 成本率；退貨成本 = 成本率 × 退貨 × 0.8（使用者原本的推估，標紅）
-//     營業毛利 = 營業收入 − 退貨 − 營業成本 + 退貨成本 − 銷貨折讓；營業淨利 = 營業毛利 − 營業費用
-//   稅金、其他（尾數）、調整項先不放進損益，列在「還沒決定放哪裡」，等使用者決定（建議見「建議」頁）。
+//     營業收入 = 應收帳款合計；退貨 = 退貨合計；銷貨折讓 = 折率 + 補價 + 其他（尾數）（2026-12-02 使用者同意尾數併入折讓）
+//     營業成本 = 營業收入 × 成本率；退貨成本 = 成本率 × 退貨 × 能再賣的比例（預設 0.8，使用者推估約 8 成能再賣，可改，標紅）
+//     營業毛利 = 營業收入 − 退貨 − 營業成本 + 退貨成本 − 銷貨折讓；營業淨利 = 營業毛利 − 營業費用（含自己填的呆帳損失）
+//   稅金 = 代收的營業稅，不算損益；調整項 = 收款時間的差額，放應收帳款，不算損益；只有確定收不回來的才自己填「呆帳損失」（2026-12-02 使用者同意）。
 (function (root) {
   'use strict';
   const EM = () => root.EngineMeta;
   const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5h10.5L20 7v14.5H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M15 2.8V7.4h4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 18.5v-4h2.2v4zm3.9 0V10h2.2v8.5zm3.9 0v-6h2.2v6z"/></svg>';
   const AR_COLS = [['ar', '應收帳款'], ['ret', '退貨金額'], ['bu', '補價金額'], ['disc', '折率金額'], ['tax', '稅金'], ['other', '其他'], ['paid', '實收金額'], ['adj', '調整項']];
-  const RET_COST_FACTOR = 0.8; // 使用者原本的推估：退貨成本 = 成本率 × 退貨 × 0.8
+  const RESELL = 0.8; // 預設：退貨約 8 成能再賣（使用者推估）；S.meta.fin.resell 可改
   // 費用明細自動分類（名稱裡有這些字 → 年報表的項目）
   const EXP_CAT = [['印刷費用', /印刷/], ['電腦維護', /電腦/], ['汽車保養', /汽車|輪胎|保養/], ['保險費', /保險|產險|壽險/], ['消防費', /消防/], ['會計費', /會計/], ['電梯維護', /電梯/],
     ['運費', /貨運|運費|快遞|物流/], ['進口海運', /海運/], ['廣告費', /廣告/], ['水電費', /水電|電費|水費/], ['租金支出', /租金|房租/], ['交際費', /交際/], ['旅費', /旅費|出差/], ['交通費', /交通|油資|停車/], ['手續費', /手續費/], ['稅捐', /稅/]];
@@ -60,7 +60,7 @@
     const it = (lbl) => (items || []).find((x) => x.label.replace(/\s/g, '') === lbl);
     const A = arOf(S, y), T = A ? sumBlocks(A.blocks) : null;
     const r = { y, est: {} };
-    if (T) { r.rev = T.ar; r.ret = T.ret; r.disc = T.disc + T.bu; r.src = A.src; r.partial = A.partial; r.tax = T.tax; r.other = T.other; r.paid = T.paid; r.adj = T.adj; }
+    if (T) { r.rev = T.ar; r.ret = T.ret; r.disc = T.disc + T.bu + T.other; r.src = A.src; r.partial = A.partial; r.tax = T.tax; r.other = T.other; r.paid = T.paid; r.adj = T.adj; }
     else if (items) { r.rev = (it('營業收入') || {}).v ?? null; r.ret = (it('退貨') || {}).v ?? null; r.disc = (it('銷貨折讓') || {}).v ?? null; r.src = '年報 Excel（年報表）'; ['rev', 'ret', 'disc'].forEach((k, i) => { const x = it(['營業收入', '退貨', '銷貨折讓'][i]); if (x && x.est) r.est[k] = true; }); }
     if (r.rev == null) return null;
     // 成本率：自己改的 > Excel 營業成本那列右邊的比率 > 銷售資料算的
@@ -70,8 +70,9 @@
     r.rate = own ?? xr ?? sr ?? null;
     r.rateSrc = own != null ? '自己設定' : xr != null ? '年報 Excel' : sr != null ? '銷售資料' : '';
     r.rateX = xr; r.rateS = sr;
+    r.resell = F.resell != null ? F.resell : RESELL;
     if (r.rate != null) {
-      r.cost = r.rev * r.rate; r.retCost = r.rate * (r.ret || 0) * RET_COST_FACTOR;
+      r.cost = r.rev * r.rate; r.retCost = r.rate * (r.ret || 0) * r.resell;
       r.gross = r.rev - (r.ret || 0) - r.cost + r.retCost - (r.disc || 0);
     }
     // 營業費用：年報表「營業費用」和「營業淨利」中間的每一列；沒有的話用費用明細依名稱分類加總
@@ -87,6 +88,8 @@
       const m = new Map(); F.exp[y].forEach((e) => { const c = catOf(e.name); m.set(c, (m.get(c) || 0) + e.amt); });
       r.exp = [...m.entries()].map(([label, v]) => ({ label, v })); r.expSrc = '費用明細';
     }
+    const bad = F.bad && +F.bad[y]; // 呆帳損失：確定收不回來的，自己填
+    if (bad) { r.exp = (r.exp || []).concat([{ label: '呆帳損失', v: bad, own: true }]); if (!r.expSrc) r.expSrc = '自己填'; }
     r.expTotal = r.exp ? r.exp.reduce((t, x) => t + (+x.v || 0), 0) : null;
     if (r.exp && r.exp.some((x) => x.est)) r.est.exp = true;
     r.net = r.gross != null && r.expTotal != null ? r.gross - r.expTotal : null;
@@ -105,6 +108,7 @@
     const { S, $, esc, fmt } = X, el = $('#view-fin');
     if (!S.E) return noData(X, el, '損益表');
     const SY = salesByYear(S.E), Y = years(S), P = Y.map((y) => pl(S, y, SY)).filter(Boolean);
+    const basis = S.ymMode === 'ord' ? '依單號月份' : '依實際出貨日期';
     const money = (v) => (v == null ? '—' : fmt.money(Math.round(v)));
     const cellV = (r, v, est, pctBase = r.rev) => `<td class="n${est ? ' est' : ''}">${money(v)}${v != null && pctBase ? `<small>${fmt.pct(v / pctBase)}</small>` : ''}</td>`;
     const rows = [];
@@ -113,7 +117,7 @@
     line('退貨', (r) => r.ret, { sub: 1, est: (r) => r.est.ret });
     line('營業成本', (r) => r.cost ?? null, { est: () => true });
     line('退貨成本', (r) => r.retCost ?? null, { sub: 1, est: () => true });
-    line('銷貨折讓（折率＋補價）', (r) => r.disc, { est: (r) => r.est.disc });
+    line('銷貨折讓（折率＋補價＋尾數）', (r) => r.disc, { est: (r) => r.est.disc });
     line('營業毛利', (r) => r.gross ?? null, { cls: 'b tot' });
     // 費用：各年的項目聯集，照第一次出現的順序
     const labs = []; P.forEach((r) => (r.exp || []).forEach((x) => { if (!labs.some((l) => l.label === x.label)) labs.push({ label: x.label, sub: x.sub }); }));
@@ -123,17 +127,22 @@
     const cmp = P.map((r) => { if (r.sales == null) return '<td class="n muted">—</td>'; const d = r.rev ? (r.sales - r.rev) / r.rev : 0; return `<td class="n${Math.abs(d) > 0.01 ? ' warn' : ''}">${money(r.sales)}<small>${r.rev ? (d >= 0 ? '+' : '') + fmt.pct(d) : ''}</small></td>`; }).join('');
     el.innerHTML = head(X, '損益表', '每年賺多少：營業收入 − 退貨 − 成本 − 折讓 = 毛利，再減費用 = 營業淨利。<span class="est-key">紅字</span>是推估的數字。') + importBar(X) +
       (P.length ? `<div class="panel"><div class="table-wrap tw-free"><table class="dt fin-t"><thead><tr><th></th>${P.map((r) => `<th class="n">${r.y} 年<small>${esc(r.src)}${r.partial ? '・未滿一年' : ''}</small></th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>
-        <tbody class="ref"><tr><th colspan="${P.length + 1}">對照與還沒決定放哪裡的項目（不算進上面的損益）</th></tr>
-        <tr><th>銷售資料的銷貨金額</th>${cmp}</tr>
-        <tr><th>稅金</th>${P.map((r) => `<td class="n">${money(r.tax)}</td>`).join('')}</tr>
-        <tr><th>其他（尾數）</th>${P.map((r) => `<td class="n">${money(r.other)}</td>`).join('')}</tr>
-        <tr><th>調整項</th>${P.map((r) => `<td class="n">${money(r.adj)}</td>`).join('')}</tr>
+        <tbody class="ref"><tr><th colspan="${P.length + 1}">對照（不算進上面的損益）</th></tr>
+        <tr><th>銷售資料的銷貨金額（${esc(basis)}）</th>${cmp}</tr>
+        <tr><th>稅金（代收的營業稅，之後要繳）</th>${P.map((r) => `<td class="n">${money(r.tax)}</td>`).join('')}</tr>
+        <tr><th>調整項（收款時間的差額，算在應收帳款）</th>${P.map((r) => `<td class="n">${money(r.adj)}</td>`).join('')}</tr>
         <tr><th>實收金額</th>${P.map((r) => `<td class="n">${money(r.paid)}</td>`).join('')}</tr></tbody></table></div>
-        <p class="hint">營業收入、退貨、銷貨折讓來自應收帳款總表（各業務、各區合計）。銷售資料的銷貨金額只是對照，差超過 1% 標黃，可能是漏登或重複。稅金、其他、調整項怎麼放請看「建議」。</p></div>
-      <div class="panel"><div class="panel-head"><h2>營業成本率</h2></div><p class="hint">營業成本 = 營業收入 × 成本率；退貨成本 = 成本率 × 退貨 × ${RET_COST_FACTOR}（照你原本 Excel 的算法）。可以改成用銷售資料算出來的實際成本率，或自己打。</p>
-        <div class="table-wrap tw-free"><table class="dt fin-t"><thead><tr><th>年</th><th class="n">年報 Excel</th><th class="n">銷售資料算的</th><th class="n">現在用</th><th>自己設定（%）</th></tr></thead><tbody>
+        <p class="hint">營業收入、退貨、銷貨折讓來自應收帳款總表（各業務、各區合計）；尾數併入銷貨折讓。銷售資料的銷貨金額只是對照，差超過 1% 標黃，可能是漏登或重複。</p>
+        <div class="est-notes"><b class="est-key">紅字是推估，怎麼估的：</b><ul>
+          <li>營業成本 = 營業收入 × 成本率（每年用哪個成本率寫在下面「營業成本率」）。</li>
+          <li>退貨成本 = 成本率 × 退貨 × 能再賣的比例 ${fmt.pct(P[0] ? P[0].resell : RESELL)}（退回的貨大約這麼多能再賣，推估）。</li>
+          <li>年報 Excel 裡紅字的數字（例如還沒確定的薪資）照 Excel 標紅。</li></ul></div></div>
+      <div class="panel"><div class="panel-head"><h2>營業成本率、退貨、呆帳</h2></div><p class="hint">成本率可以用銷售資料算出來的（${esc(basis)}，每一筆出貨的成本加總 ÷ 銷貨金額），或自己打。呆帳損失只填「確定收不回來」的金額，會放進營業費用。</p>
+        <div class="toolbar"><label class="inline">退貨能再賣的比例 <input class="num-in" type="number" min="0" max="100" step="1" id="fnResell" value="${Math.round((P[0] ? P[0].resell : RESELL) * 100)}"> %</label><span class="muted">（推估；退貨成本 = 成本率 × 退貨 × 這個比例）</span></div>
+        <div class="table-wrap tw-free"><table class="dt fin-t"><thead><tr><th>年</th><th class="n">年報 Excel</th><th class="n">銷售資料算的</th><th class="n">現在用</th><th>自己設定成本率（%）</th><th>呆帳損失</th></tr></thead><tbody>
         ${P.map((r) => `<tr><td>${r.y}</td><td class="n">${r.rateX == null ? '—' : fmt.pct(r.rateX)}</td><td class="n">${r.rateS == null ? '—' : fmt.pct(r.rateS)}${r.rateS != null ? ` <button class="btn sm" data-use="${r.y}">用這個</button>` : ''}</td><td class="n"><b>${r.rate == null ? '—' : fmt.pct(r.rate)}</b><small>${esc(r.rateSrc)}</small></td>
-          <td><input class="num-in" type="number" step="0.01" min="0" max="150" data-rate="${r.y}" value="${fin(S).rate && fin(S).rate[r.y] != null ? +(fin(S).rate[r.y] * 100).toFixed(2) : ''}" placeholder="空白＝自動"></td></tr>`).join('')}</tbody></table></div></div>`
+          <td><input class="num-in" type="number" step="0.01" min="0" max="150" data-rate="${r.y}" value="${fin(S).rate && fin(S).rate[r.y] != null ? +(fin(S).rate[r.y] * 100).toFixed(2) : ''}" placeholder="空白＝自動"></td>
+          <td><input class="num-in" type="number" step="1" min="0" data-bad="${r.y}" value="${fin(S).bad && fin(S).bad[r.y] ? fin(S).bad[r.y] : ''}" placeholder="沒有"></td></tr>`).join('')}</tbody></table></div></div>`
         : '<div class="panel"><p class="empty">還沒有年報資料。按上面的「匯入年報 Excel」，或在「應收實收帳款」登記收款。</p></div>');
     bindImport(X);
     el.onclick = async (e) => {
@@ -142,6 +151,9 @@
       await saveRate(X, y, r.rateS); X.toast(`${y} 年改用銷售資料算的成本率`); renderPL(X);
     };
     el.onchange = async (e) => {
+      if (e.target.id === 'fnResell') { const v = +e.target.value; if (isFinite(v) && v >= 0 && v <= 100) { await X.saveMetaLight({ fin: { ...fin(S), resell: v / 100 } }); X.toast('已儲存'); renderPL(X); } return; }
+      const bd = e.target.closest('[data-bad]');
+      if (bd) { const F = fin(S), bad = { ...(F.bad || {}) }, v = Math.round(+bd.value); if (bd.value === '' || !isFinite(v) || v <= 0) delete bad[bd.dataset.bad]; else bad[bd.dataset.bad] = v; await X.saveMetaLight({ fin: { ...F, bad } }); X.toast('已儲存呆帳損失'); renderPL(X); return; }
       const t = e.target.closest('[data-rate]'); if (!t) return;
       const v = t.value === '' ? null : +t.value / 100;
       await saveRate(X, +t.dataset.rate, v != null && isFinite(v) && v >= 0 ? v : null); X.toast('已儲存成本率'); renderPL(X);
