@@ -66,6 +66,7 @@ BB/BC/BI 對照表整張改成和 AK/AT/BM 一樣，其他對照表只加進貨�
 原始資料最後一欄 DELIVDATE 寫進公式欄右邊第一欄（原始進貨表 AF「實際出貨日期」、原始退貨表 AC「實際退貨日期」，第一次自動新增並加寬表格1；那一欄有內容就不寫），
 總表原有的單號也用新資料的日期補上（重複的單照樣跳過）。網站的 `ingest.js` 認得這兩個表頭。
 啟動時記住上次的資料夾（`%LOCALAPPDATA%\總表更新工具\settings.json`，只存路徑），自動挑最新的總表／JMSSAL／JMSSBK，跳確認視窗。
+「系統裡已經沒有的單」的期間（2026-12-02 使用者：月底轉月單被誤問要不要刪）：原始資料有 DELIVDATE → 期間 = 實際日期最早～最晚，總表那列有實際日期就看實際日期、沒有才看單號月份；單號月份在內但實際日期在外的單只在報告寫張數。網站的 `planOrders` 本來就這樣算。
 說明在 `excel-tool/README.md`。`.ps1` 必須存成 UTF-8 含 BOM。測試：`powershell -NoProfile -ExecutionPolicy Bypass -File tests\excel_tool_test.ps1`（需要 Excel）。
 
 ### 兩種資料來源

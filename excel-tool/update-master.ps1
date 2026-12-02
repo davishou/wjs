@@ -244,9 +244,21 @@ function Merge-Kind($wb, $kind, $src) {
   $a = Get-Values (Rng $ws 2 1 $last 1)
   $hits = New-Object 'System.Collections.Generic.List[int]'
   $exMax = ''
-  # 這次原始資料涵蓋的單號月份（例如 110/01～115/11）。在這段期間內、總表有但原始資料沒有的單 = 系統裡已經作廢或刪除
-  $srcMin = 999999; $srcMax = 0
-  foreach ($k in $groups.Keys) { $y = Ym $k; if ($y) { if ($y -lt $srcMin) { $srcMin = $y }; if ($y -gt $srcMax) { $srcMax = $y } } }
+  # 這次原始資料涵蓋的期間。在這段期間內、總表有但原始資料沒有的單 = 系統裡已經作廢或刪除
+  # 2026-12-02 使用者：系統是依「實際日期」匯出（例如 1150501～1151130），但月底常有單號已經是下個月、實際日期還在上個月的單（客人的轉月日不同），
+  # 這種單本來就不在這次的資料裡，不是作廢。所以：總表那一列有實際日期 → 看實際日期在不在這次的日期範圍；沒有實際日期 → 才看單號月份
+  $srcMin = 999999; $srcMax = 0; $dMin = 99999999; $dMax = 0
+  foreach ($k in $groups.Keys) {
+    $y = Ym $k; if ($y) { if ($y -lt $srcMin) { $srcMin = $y }; if ($y -gt $srcMax) { $srcMax = $y } }
+    foreach ($row in $groups[$k]) { $d = 0; if ($row[$n] -and [int]::TryParse([string]$row[$n], [ref]$d) -and $d -gt 0) { if ($d -lt $dMin) { $dMin = $d }; if ($d -gt $dMax) { $dMax = $d } } }
+  }
+  $useDate = $dMax -gt 0
+  $exDates = $null
+  if ($useDate) {
+    $dc0 = (Get-DateCol $ws $kind ($n + 40) $null $false).Col
+    if ($dc0) { $exDates = Get-Values (Rng $ws 2 $dc0 $last $dc0) }
+  }
+  $outside = New-Object 'System.Collections.Generic.HashSet[string]'   # 單號在期間內、但實際日期在這次範圍外的單（轉月）：不問
   $missRows = New-Object 'System.Collections.Generic.List[int]'
   $missOrd = New-Object 'System.Collections.Generic.List[string]'
   $missMon = New-Object 'System.Collections.Generic.SortedDictionary[int,int]'
@@ -256,23 +268,30 @@ function Merge-Kind($wb, $kind, $src) {
     if ([string]::CompareOrdinal($k, $exMax) -gt 0) { $exMax = $k }
     if ($groups.ContainsKey($k)) { $hits.Add($i + 1); continue }
     $y = Ym $k
-    if ($k -ne '' -and $y -ge $srcMin -and $y -le $srcMax) {
+    $d = 0
+    if ($exDates) { $t = DateText $exDates[$i, 1]; if ($t) { [void][int]::TryParse($t, [ref]$d) } }
+    $inRange = if ($d -gt 0) { $d -ge $dMin -and $d -le $dMax } else { $y -ge $srcMin -and $y -le $srcMax }
+    if ($k -ne '' -and -not $inRange -and $d -gt 0 -and $y -ge $srcMin -and $y -le $srcMax) { [void]$outside.Add($k) }
+    if ($k -ne '' -and $inRange) {
       $missRows.Add($i + 1)
       if ($k -ne $prevMiss) { $missOrd.Add($k); if ($missMon.ContainsKey($y)) { $missMon[$y]++ } else { $missMon[$y] = 1 } }
       $prevMiss = $k
     }
   }
-  $a = $null
+  $a = $null; $exDates = $null
+  $fmtD = { param($v) '{0}/{1:00}/{2:00}' -f [math]::Floor($v / 10000), ([math]::Floor($v / 100) % 100), ($v % 100) }
+  $outsideNote = if ($outside.Count) { "單號月份在這次期間內、但實際日期在這次資料（$(& $fmtD $dMin)～$(& $fmtD $dMax)）以外的單：$($outside.Count) 張（多半是月底的轉月單），不算作廢、照樣保留。" } else { '' }
+  if ($outsideNote) { Say "[$($kind.Label)] $outsideNote" }
   $removeMiss = $false; $missNote = ''
   if ($missRows.Count) {
     $fmtYm = { param($v) '{0}/{1:00}' -f [math]::Floor($v / 100), ($v % 100) }
     $mon = @(); foreach ($e in $missMon.GetEnumerator()) { $mon += ('{0}：{1} 張' -f (& $fmtYm $e.Key), $e.Value) }
     $ex20 = [string]::Join('、', ($missOrd | Select-Object -First 20)) + $(if ($missOrd.Count -gt 20) { '…' } else { '' })
-    $range = "$(& $fmtYm $srcMin)～$(& $fmtYm $srcMax)"
+    $range = if ($useDate) { "實際日期 $(& $fmtD $dMin)～$(& $fmtD $dMax)" } else { "單號月份 $(& $fmtYm $srcMin)～$(& $fmtYm $srcMax)" }
     $missNote = "系統裡已經沒有的單（這次原始資料涵蓋 $range，總表有、原始資料沒有，多半是作廢或刪除）：$($missOrd.Count) 張、$($missRows.Count) 筆。月份：$([string]::Join('、', $mon))。單號：$ex20"
     if ($NoUI) { $removeMiss = [bool]$RemoveMissing }
     else {
-      $q = "「$($kind.Sheet)」裡有 $($missOrd.Count) 張單（$($missRows.Count) 筆），單號月份在這次 $($kind.Label)原始資料的期間（$range）內，但系統裡已經沒有這張單，多半是作廢或刪除了。`n`n單號：$ex20`n`n要從新的總表刪除這些單嗎？`n（只影響另存的新總表，原本的總表不會被改動。如果這次的原始資料不是完整匯出整段期間，請按「否」。）"
+      $q = "「$($kind.Sheet)」裡有 $($missOrd.Count) 張單（$($missRows.Count) 筆），在這次 $($kind.Label)原始資料的期間（$range）內，但系統裡已經沒有這張單，多半是作廢或刪除了。$(if ($outside.Count) { "`n（另外有 $($outside.Count) 張單號月份在期間內、但實際日期在期間外的轉月單，不在這裡，會照樣保留。）" })`n`n單號：$ex20`n`n要從新的總表刪除這些單嗎？`n（只影響另存的新總表，原本的總表不會被改動。如果這次的原始資料不是完整匯出整段期間，請按「否」。）"
       $removeMiss = (Show-Msg $owner $q 'Question' 'YesNo') -eq 'Yes'
     }
     Say "[$($kind.Label)] 系統裡已經沒有的單：$($missOrd.Count) 張、$($missRows.Count) 筆$(if ($removeMiss) { '，會從新總表刪除' } else { '，保留' })"
@@ -514,7 +533,7 @@ function Merge-Kind($wb, $kind, $src) {
   }
   return [pscustomobject]@{
     Kind = $kind; Ws = $ws; Before = $last - 1; After = $newLast - 1; NewLast = $newLast; Sorted = $sorted; Trim = $trim
-    MissNote = $missNote; Removed = $removed; RemovedOrders = $(if ($removed) { $missOrd.Count } else { 0 })
+    MissNote = $missNote; OutsideNote = $outsideNote; Removed = $removed; RemovedOrders = $(if ($removed) { $missOrd.Count } else { 0 })
     DateCol = $dc; DateLetter = $dateLetter; DateFill = $dateFill; DateNew = $dateNew; DateBlank = $dateBlank; DateNote = $dateNote; DateWhy = $dateWhy
     RepChg = $repChg; RepEx = $repEx; RepSpan = $repSpan; RepHand = $repHand
     AddOrders = $addOrders; AddRows = $addRows; Dup = $dup; DupRows = $dupRows; KeptRep = $keptRep; Replace = $replace
@@ -849,6 +868,7 @@ try {
       $L.Add('  ' + $res.MissNote)
       $L.Add($(if ($res.Removed) { "    → 已從新總表刪除 $($res.RemovedOrders) 張、$($res.Removed) 筆" } else { '    → 這次保留沒有刪除' }))
     }
+    if ($res.OutsideNote) { $L.Add('  ' + $res.OutsideNote) }
     if ($res.DateNote) { $L.Add('  ' + $res.DateNote) }
     if ($res.DateCol) {
       $L.Add("  實際日期（$($res.DateLetter) 欄）：新加入的 $($res.DateNew) 筆有日期、總表原有的單補上 $($res.DateFill) 筆；目前還有 $($res.DateBlank) 筆沒有實際日期")
