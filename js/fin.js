@@ -132,15 +132,19 @@
     rows.push(`<tr class="b"><th>營業費用</th>${P.map((r) => (r.expTotal == null ? '<td class="n muted">費用未記錄</td>' : cellV(r, r.expTotal, r.est.exp))).join('')}</tr>`);
     labs.forEach((l) => rows.push(`<tr class="exp"><th class="sub${l.sub ? '2' : ''}">${esc(l.label)}</th>${P.map((r) => { const x = (r.exp || []).find((e) => e.label === l.label); return x && x.v != null ? cellV(r, x.v, x.est) : '<td></td>'; }).join('')}</tr>`));
     rows.push(`<tr class="b tot"><th>營業淨利</th>${P.map((r) => (r.net == null ? `<td class="n muted">${r.expTotal == null ? '費用未記錄' : '—'}</td>` : `<td class="n ${r.net < 0 ? 'bad' : ''}">${money(r.net)}<small>${fmt.pct(r.net / r.rev)}</small></td>`)).join('')}</tr>`);
-    const cmp = P.map((r) => { if (r.sales == null) return '<td class="n muted">—</td>'; const d = r.rev ? (r.sales - r.rev) / r.rev : 0; return `<td class="n${Math.abs(d) > 0.01 ? ' warn' : ''}">${money(r.sales)}<small>${r.rev ? (d >= 0 ? '+' : '') + fmt.pct(d) : ''}</small></td>`; }).join('');
+    // 對照：銷售資料的數字和應收帳款總表差多少（差超過 1% 標黃）。2026-12-02 使用者要求加退貨
+    const vs = (mine, theirs) => P.map((r) => { const a = mine(r), b = theirs(r); if (a == null) return '<td class="n muted">—</td>';
+      const d = b ? (a - b) / Math.abs(b) : null; return `<td class="n${d == null || Math.abs(d) > 0.01 ? ' warn' : ''}">${money(a)}<small>${d == null ? '應收帳款沒有' : `差 ${a - b >= 0 ? '+' : ''}${fmt.money(Math.round(a - b))}（${d >= 0 ? '+' : ''}${fmt.pct(d)}）`}</small></td>`; }).join('');
+    const cmp = vs((r) => r.sales, (r) => r.rev), cmpRet = vs((r) => r.salesRet, (r) => r.ret);
     el.innerHTML = head(X, '損益表', '每年賺多少：營業收入 − 退貨 − 成本 − 折讓 = 毛利，再減費用 = 營業淨利。<span class="est-key">紅字</span>是推估的數字。') + importBar(X) +
       (P.length ? `<div class="panel"><div class="table-wrap tw-free"><table class="dt fin-t"><thead><tr><th></th>${P.map((r) => `<th class="n">${r.y} 年<small>${esc(r.src)}${r.partial ? '・未滿一年' : ''}</small></th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>
         <tbody class="ref"><tr><th colspan="${P.length + 1}">對照（不算進上面的損益）</th></tr>
-        <tr><th>銷售資料的銷貨金額（${esc(basis)}）</th>${cmp}</tr>
+        <tr><th>銷售資料的銷貨金額（${esc(basis)}）<small>和上面的營業收入比</small></th>${cmp}</tr>
+        <tr><th>銷售資料的退貨金額（${esc(basis)}）<small>和上面的退貨比</small></th>${cmpRet}</tr>
         <tr><th>稅金（代收的營業稅，之後要繳）</th>${P.map((r) => `<td class="n">${money(r.tax)}</td>`).join('')}</tr>
         <tr><th>調整項（收款時間的差額，算在應收帳款）</th>${P.map((r) => `<td class="n">${money(r.adj)}</td>`).join('')}</tr>
         <tr><th>實收金額</th>${P.map((r) => `<td class="n">${money(r.paid)}</td>`).join('')}</tr></tbody></table></div>
-        <p class="hint">營業收入、退貨、銷貨折讓來自應收帳款總表（各業務、各區合計）；尾數併入銷貨折讓。銷售資料的銷貨金額只是對照，差超過 1% 標黃，可能是漏登或重複。</p>
+        <p class="hint">營業收入、退貨、銷貨折讓來自應收帳款總表（各業務、各區合計）；尾數併入銷貨折讓。銷售資料的銷貨金額、退貨金額只是對照，和應收帳款差超過 1% 標黃，可能是漏登、重複，或退貨算在不同月份。</p>
         <div class="est-notes"><b class="est-key">紅字是推估，怎麼估的：</b><ul>
           <li>營業成本 = 營業收入 × 成本率（每年用哪個成本率寫在下面「營業成本率」）。</li>
           <li>退貨成本 = 成本率 × 退貨 × 能再賣的比例 ${fmt.pct(P[0] ? P[0].resell : RESELL)}（退回的貨大約這麼多能再賣，推估）。</li>
@@ -166,7 +170,7 @@
       const v = t.value === '' ? null : +t.value / 100;
       await saveRate(X, +t.dataset.rate, v != null && isFinite(v) && v >= 0 ? v : null); X.toast('已儲存成本率'); renderPL(X);
     };
-    window.__fin = P.map((r) => ({ y: r.y, rev: r.rev, gross: r.gross, net: r.net, rate: r.rate })); // 測試用
+    window.__fin = P.map((r) => ({ y: r.y, rev: r.rev, ret: r.ret, salesRet: r.salesRet, gross: r.gross, net: r.net, rate: r.rate })); // 測試用
   }
   async function saveRate(X, y, v) { const F = fin(X.S), rate = { ...(F.rate || {}) }; if (v == null) delete rate[y]; else rate[y] = v; await X.saveMetaLight({ fin: { ...F, rate } }); }
 

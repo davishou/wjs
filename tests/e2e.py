@@ -1402,6 +1402,7 @@ async def demo_mode(b):
        f'損益表：營業收入 = 應收合計、折讓 = 折率＋補價＋尾數、成本 = 收入 × 成本率、退貨成本 × 0.8、淨利 = 毛利 − 費用（{f113}）')
     ok(await pg.locator('#view-fin td.est').count() >= 3 and '費用未記錄' not in await pg.text_content('#view-fin tbody tr.tot:last-child'), '損益表：紅字推估（成本、退貨成本、Excel 紅字的薪資）')
     ok('依單號月份' in await pg.text_content('#view-fin') and await pg.evaluate("(() => { const y = Fin.salesByYear(window.__app.E); const k = Object.keys(y); return k.length > 0 && k.every((x) => y[x].rate > 0 && y[x].rate < 1); })()"), '年度三大報表：銷售資料的對照和成本率一律依單號月份')
+    ok('銷售資料的退貨金額' in await pg.text_content('#view-fin') and f113.get('salesRet') is not None, '損益表：銷售資料的退貨金額和應收帳款的退貨並排對照')
     await pg.fill('#view-fin input[data-rate="113"]', '70'); await pg.locator('#view-fin input[data-rate="113"]').dispatch_event('change'); await pg.wait_for_timeout(400)
     f113 = next((x for x in await pg.evaluate('window.__fin') if x['y'] == 113), None)
     ok(abs(f113['rate'] - 0.7) < 1e-9 and abs(f113['gross'] - (10000 - 500 - 7000 + 280 - 693)) < 0.01, '損益表：成本率可以自己改')
