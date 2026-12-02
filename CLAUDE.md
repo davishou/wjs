@@ -67,7 +67,7 @@ BB/BC/BI 對照表整張改成和 AK/AT/BM 一樣，其他對照表只加進貨�
 總表原有的單號也用新資料的日期補上（重複的單照樣跳過）。網站的 `ingest.js` 認得這兩個表頭。
 啟動時記住上次的資料夾（`%LOCALAPPDATA%\總表更新工具\settings.json`，只存路徑），自動挑最新的總表／JMSSAL／JMSSBK，跳確認視窗。
 「系統裡已經沒有的單」的期間（2026-12-02 使用者：月底轉月單被誤問要不要刪）：原始資料有 DELIVDATE → 期間 = 實際日期最早～最晚，總表那列有實際日期就看實際日期、沒有才看單號月份；單號月份在內但實際日期在外的單只在報告寫張數。網站的 `planOrders` 本來就這樣算。
-**更新廠商總表（2026-12-02）**：同一支 `update-master.ps1 -Vendor`（`更新廠商總表.cmd`），JMSINC → 廠商進貨總表、JMSIBK → 退回廠商的總表（使用者：退回廠商放在**另一個檔案**；只在 Windows 跑；除了公式欄只有樞紐／Power Pivot 要更新）。工作表依第 1 列「廠商代號」「廠商名」的位置找（`Find-VendorSheet`），總表裡沒有那一種就跳過；沒有業務員（`Rep = -1`）、不做業務交接／對照表／AR2；DELIVDATE 寫進「實際打單日期」；DBF 英文欄名只檢查 `Must` 那幾欄。廠商總表的真檔還沒跑過，`tests\excel_tool_test.ps1` 最後一段是假資料的測試。
+**更新廠商總表（2026-12-02）**：同一支 `update-master.ps1 -Vendor`（`更新廠商總表.cmd`），JMSINC → 廠商進貨總表、JMSIBK → 退回廠商的總表（使用者：退回廠商放在**另一個檔案**；只在 Windows 跑；除了公式欄只有樞紐／Power Pivot 要更新）。工作表依第 1 列「廠商代號」「廠商名」的位置找（`Find-VendorSheet`），總表裡沒有那一種就跳過；沒有業務員（`Rep = -1`）、不做業務交接／對照表／AR2；DELIVDATE 寫進原始資料緊接著的下一欄「打單日期」（使用者 2026-12-02 指定：原始進貨表 X、原始退貨表 Y；還沒有就整欄插入，公式欄右移，`Get-VendorDateCol`），公式欄從日期欄右邊開始找；使用者的廠商進貨總表現在有「原始進貨表」「原始退貨表」兩張（退貨表 A 退貨日期、B SERIES … V 廠商代號、W 廠商名、X 退貨總額、Y 打單日期）；DBF 英文欄名只檢查 `Must` 那幾欄。廠商總表的真檔還沒跑過，`tests\excel_tool_test.ps1` 最後一段是假資料的測試。
 說明在 `excel-tool/README.md`。`.ps1` 必須存成 UTF-8 含 BOM。測試：`powershell -NoProfile -ExecutionPolicy Bypass -File tests\excel_tool_test.ps1`（需要 Excel）。
 
 ### 兩種資料來源

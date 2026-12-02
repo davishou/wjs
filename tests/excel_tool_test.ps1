@@ -347,7 +347,8 @@ ok ($r -match 'master=00_總表_2026-08-31\.xlsx ') "同一天的總表，挑「
 
 
 # ================= 更新廠商總表（-Vendor）：JMSINC → 廠商進貨總表 =================
-# 假的廠商總表：工作表名稱故意不叫「原始進貨表」（工具要自己依表頭找）；A～W 原始資料、X～Z 公式；沒有退回廠商的工作表
+# 假的廠商總表（和使用者的一樣有兩張）：進貨那張故意不叫「原始進貨表」（工具要自己依表頭找），A～W 原始資料、X～Z 公式、還沒有打單日期欄（要插在 X）；
+# 「原始退貨表」A～X 原始資料、Y 打單日期（使用者 2026-12-02 已經加好的樣子）、沒有公式欄。另外一份只有進貨的總表測「沒有那一種就跳過」
 function VRow($ord, $l, $sku, $qty, $cost, $tot) {
   # 進貨日期(單號) DELIVORD 商品類別 商品代號 顏色代號 單位 TRAN_RATE 單價 成本 數量 單位(數字) 品項總額 RECDATE RECEIVE TOTBKPAY PAY CNFLAG NRCHKDATE NRRANGE ALLOW 廠商代號 廠商名 進貨總額
   , @($ord, ('{0:00}' -f $l), '25', $sku, '08', '打', 12.0, 0.0, [double]$cost, [double]$qty, 2.0, [double]($cost * $qty), $null, 0.0, 0.0, $false, $null, $null, 0.0, 0.0, '2501', '測試工廠', [double]$tot)
@@ -362,6 +363,12 @@ try {
   Put $ws 1 (, $VH); Put $ws 2 $vMaster
   $ws.Range('X2:X6').Formula = '=U2&V2'; $ws.Range('Y2:Y6').Formula = '=J2*12'; $ws.Range('Z2:Z6').Formula = '=LEFT(A2,5)'
   [void]$ws.ListObjects.Add(1, $ws.Range('A1:Z6'), $null, 1); $ws.ListObjects.Item(1).Name = '表格1'
+  $VM_ONLY = Join-Path $FX '只有進貨的廠商總表 2026-08-31.xlsx'; $wb.SaveAs($VM_ONLY, 51)
+  $wr = $wb.Worksheets.Add([Type]::Missing, $ws); $wr.Name = '原始退貨表'
+  $RH = @('退貨日期', 'SERIES', 'DELIVORD', '商品類別', '商品代號', '顏色代號', '單位', 'TRAN_RATE', '單價', '成本', '數量', '單位(數字)', '品項總額', 'RECDATE', 'RECEIVE', 'TOTBKPAY', 'PAY', 'CNFLAG', 'NRCHKDATE', 'NRRANGE', 'ALLOW', '廠商代號', '廠商名', '退貨總額', '打單日期')
+  $r0 = @(@('1100100002', $null) + (VRow '1100100002' 1 'K739-XL' 5 50 250)[1..22] + @('1100127'))
+  Put $wr 1 (, $RH); Put $wr 2 (, $r0)
+  [void]$wr.ListObjects.Add(1, $wr.Range('A1:Y2'), $null, 1)
   $wb.SaveAs($VM, 51)
   # 第一次：重複、內容不同、轉月單（單號 11505、實際日期 4 月）、新的單
   function WriteSrc($path, $head, $rows) { $w = $xl.Workbooks.Add(); $s = $w.Worksheets.Item(1); Put $s 1 (, $head); Put $s 2 $rows; $w.SaveAs($path, 51); $w.Close($false) }
@@ -388,17 +395,21 @@ function RunV($master, $out, $sal, $ret, $extra = @()) {
 }
 function LastReport { [IO.File]::ReadAllText((Get-ChildItem $FX -Filter '廠商更新報告_*.txt' | Sort-Object LastWriteTime | Select-Object -Last 1).FullName) }
 $VO1 = Join-Path $FX 'vendor_out1.xlsx'
-ok ((RunV $VM $VO1 $INC1 $IBK) -eq 0) '更新廠商總表：執行成功（JMSINC＋JMSIBK，總表裡只有進貨）'
+ok ((RunV $VM $VO1 $INC1 $IBK) -eq 0) '更新廠商總表：執行成功（JMSINC＋JMSIBK）'
 $vr1 = LastReport
-ok ($vr1.Contains('新增 1 張單、1 筆') -and $vr1.Contains('改用新資料：1 張單') -and $vr1.Contains('工作表「進貨資料」')) '廠商總表：依表頭找到工作表，新增 1 張、改用新資料 1 張'
-ok ($vr1.Contains('沒有退回廠商的工作表') -and $vr1.Contains('JMSIBK.xlsx')) '廠商總表裡沒有退回廠商的工作表 → JMSIBK 跳過，報告寫明'
+ok ($vr1.Contains('新增 1 張單、1 筆') -and $vr1.Contains('改用新資料：1 張單') -and $vr1.Contains('工作表「進貨資料」') -and $vr1.Contains('工作表「原始退貨表」')) '廠商總表：依表頭找到進貨、退回廠商兩張工作表；進貨新增 1 張、改用新資料 1 張'
+ok ($vr1.Contains('在 X 欄插入「打單日期」')) '進貨那張還沒有打單日期 → 在 X 欄插入，其他欄往右移'
 ok (-not $vr1.Contains('業務員')) '廠商報告沒有業務員的字樣'
 $xl = New-Object -ComObject Excel.Application; $xl.DisplayAlerts = $false
 try {
   $wb = $xl.Workbooks.Open($VO1, 0, $true); $ws = $wb.Worksheets.Item('進貨資料'); $last = Last-Row $ws 1; $v = $ws.Range("A1:AA$last").Value2
-  ok ($last -eq 7 -and $v[1, 27] -eq '實際打單日期') "廠商總表：6 筆資料，AA 欄新增「實際打單日期」（$last 列、AA1=$($v[1, 27])）"
+  ok ($last -eq 7 -and $v[1, 24] -eq '打單日期' -and $v[1, 25] -eq '代號+廠商' -and $v[1, 27] -eq '訂單年月') "廠商總表：6 筆資料，X 欄是「打單日期」、公式欄移到 Y～AA（X1=$($v[1, 24])）"
   $nr = 0; $q2 = 0; for ($i = 2; $i -le $last; $i++) { if ($v[$i, 1] -eq '1150500003') { $nr = $i }; if ($v[$i, 1] -eq '1150400002') { $q2 = $v[$i, 10] } }
-  ok ($nr -gt 0 -and $v[$nr, 24] -eq '2501測試工廠' -and $v[$nr, 25] -eq 72 -and $ws.Cells.Item($nr, 24).HasFormula -and $v[$nr, 27] -eq '1150505') '新的單：X～Z 公式補上、實際打單日期寫入'
+  ok ($nr -gt 0 -and $v[$nr, 25] -eq '2501測試工廠' -and $v[$nr, 26] -eq 72 -and $ws.Cells.Item($nr, 25).HasFormula -and $v[$nr, 24] -eq '1150505') '新的單：Y～AA 公式補上、X 欄打單日期寫入'
+  $old = 0; for ($i = 2; $i -le $last; $i++) { if ($v[$i, 1] -eq '1150400001' -and $v[$i, 24] -eq '1150410' -and $ws.Cells.Item($i, 25).HasFormula -and $v[$i, 25] -eq '2501測試工廠') { $old++ } }
+  ok ($old -eq 2) '原本就有的單：補上打單日期，右移後的公式仍然正確'
+  $wr = $wb.Worksheets.Item('原始退貨表'); $rl = Last-Row $wr 1; $rv = $wr.Range("A1:Y$rl").Value2
+  ok ($rl -eq 3 -and $rv[3, 1] -eq '1150490001' -and $rv[3, 25] -eq '1150430' -and $rv[3, 22] -eq '2501' -and $wr.Cells.Item(1, 26).Value2 -eq $null) '原始退貨表：JMSIBK 新增 1 筆，打單日期寫在原本的 Y 欄（沒有多插一欄）'
   ok ($q2 -eq 6) '內容不同的單改用新資料（數量 5 → 6）'
   ok ($ws.ListObjects.Item('表格1').Range.Rows.Count -eq $last) '表格1 跟著資料加長'
   $wb.Close($false)
@@ -415,5 +426,10 @@ try {
   ok ($keys.ContainsKey('1150500001') -and -not $keys.ContainsKey('1150500002') -and $keys.ContainsKey('1150500004') -and $keys.ContainsKey('1150400001')) '轉月單保留；實際日期在期間內、系統沒有的 1150500002 刪除；4 月的單不受影響'
   $wb.Close($false)
 } finally { $xl.Quit(); [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($xl); $xl = $null; [GC]::Collect(); [GC]::WaitForPendingFinalizers() }
+
+$VO3 = Join-Path $FX 'vendor_out3.xlsx'
+ok ((RunV $VM_ONLY $VO3 $INC1 $IBK) -eq 0) '只有進貨的廠商總表＋JMSIBK 也能跑'
+$vr3 = LastReport
+ok ($vr3.Contains('沒有退回廠商的工作表') -and $vr3.Contains('JMSIBK.xlsx')) '廠商總表裡沒有退回廠商的工作表 → JMSIBK 跳過，報告寫明'
 
 Write-Host '全部通過'

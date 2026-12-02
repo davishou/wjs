@@ -33,12 +33,12 @@ $KINDS = [ordered]@{
 
 if ($Vendor) {
   # JMSINC／JMSIBK 依位置對應廠商總表 A 欄起（使用者的廠商進貨總表：A 進貨日期（單號）、B DELIVORD、C 商品類別 … U 廠商代號、V 廠商名、W 進貨總額，X 起是公式）。
-  # DBF 的英文欄名有幾個還沒確認，所以只檢查 Must 裡的幾欄；最後一欄 DELIVDATE 寫進公式欄右邊的「實際打單日期」
+  # DBF 的英文欄名有幾個還沒確認，所以只檢查 Must 裡的幾欄；最後一欄 DELIVDATE 寫進原始資料緊接著的下一欄「打單日期」（進貨 X、退回廠商 Y；2026-12-02 使用者指定，公式欄在它右邊）
   $KINDS = [ordered]@{
-    sales = @{ Label = '廠商進貨'; Src = 'JMSINC'; NRaw = 23; Rep = -1; DateHead = '實際打單日期'; DateAlt = @('實際打單日期', '打單日期', '實際進貨日期')
+    sales = @{ Label = '廠商進貨'; Src = 'JMSINC'; NRaw = 23; Rep = -1; DateHead = '打單日期'; DateAlt = @('打單日期', '實際打單日期', '實際進貨日期')
       Head = @('DELIVNO', 'DELIVORD', 'CODE', 'STYLE', 'COLO', 'UNIT_NM', 'TRAN_RATE', 'PRICE', 'INPRICE', 'INQTY', 'UNIT', 'SALEGET', 'RECDATE', 'RECEIVE', 'TOTBKPAY', 'PAY', 'CNFLAG', 'NRCHKDATE', 'NRRANGE', 'ALLOW', 'ID', 'SNAME', 'AMOUNT')
       Must = @('DELIVNO', 'DELIVORD', 'STYLE', 'SALEGET', 'ID', 'SNAME', 'AMOUNT') }
-    returns = @{ Label = '退回廠商'; Src = 'JMSIBK'; NRaw = 24; Rep = -1; DateHead = '實際打單日期'; DateAlt = @('實際打單日期', '打單日期', '實際退貨日期', '實際退回日期')
+    returns = @{ Label = '退回廠商'; Src = 'JMSIBK'; NRaw = 24; Rep = -1; DateHead = '打單日期'; DateAlt = @('打單日期', '實際打單日期', '實際退貨日期', '實際退回日期')
       Head = @('DELIVNO', 'SERIES', 'DELIVORD', 'CODE', 'STYLE', 'COLO', 'UNIT_NM', 'TRAN_RATE', 'PRICE', 'INPRICE', 'INQTY', 'UNIT', 'SALEGET', 'RECDATE', 'RECEIVE', 'TOTBKPAY', 'PAY', 'CNFLAG', 'NRCHKDATE', 'NRRANGE', 'ALLOW', 'ID', 'SNAME', 'AMOUNT')
       Must = @('DELIVNO', 'SERIES', 'DELIVORD', 'STYLE', 'SALEGET', 'ID', 'SNAME', 'AMOUNT') }
   }
@@ -176,15 +176,32 @@ function Last-Row($ws, [int]$col) { $f = $ws.Columns.Item($col).Find('*', $ws.Ce
 function Get-MainTable($ws) { foreach ($lo in $ws.ListObjects) { if ($lo.Range.Row -eq 1 -and $lo.Range.Column -eq 1) { return $lo } }; $null }
 
 # 原始資料右邊的公式欄（例如進貨 W～AE、退貨 V～AB）：表頭有字、第 2 列是公式
-function Get-FormulaCols($ws, $n) {
+function Get-FormulaCols($ws, $n, [int]$from = 0) {
   $out = New-Object 'System.Collections.Generic.List[object]'
-  for ($c = $n + 1; $c -le $n + 40; $c++) {
+  if (-not $from) { $from = $n + 1 }
+  for ($c = $from; $c -le $n + 41; $c++) {
     if ((Txt $ws.Cells.Item(1, $c).Value2) -eq '') { break }
     $cell = $ws.Cells.Item(2, $c)
     if (-not $cell.HasFormula) { break }
     $out.Add([pscustomobject]@{ Col = $c; R1C1 = (Get-R1C1 $cell) })
   }
   return , $out
+}
+
+# 廠商總表的打單日期欄：一定在原始資料緊接著的下一欄（進貨 X、退回廠商 Y）。那一欄還不是日期欄時，整欄插入一欄（公式欄、表格跟著右移）。
+# $create = $false 時只找、不插
+function Get-VendorDateCol($ws, $kind, [bool]$create) {
+  $c = $kind.NRaw + 1
+  $h = (Txt $ws.Cells.Item(1, $c).Value2).Trim()
+  if ($kind.DateAlt -contains $h) { return @{ Col = $c; Msg = '' } }
+  if (-not $create) { return @{ Col = 0; Msg = '' } }
+  $letter = $ws.Cells.Item(1, $c).Address($false, $false) -replace '\d', ''
+  [void]$ws.Columns.Item($c).Insert(-4161)   # xlShiftToRight；在表格裡會變成表格的一欄，右邊的公式會自動調整
+  $h1 = New-Object 'object[,]' 1, 1; $h1[0, 0] = [string]$kind.DateHead
+  $ws.Cells.Item(1, $c).Value2 = $h1
+  $ws.Columns.Item($c).NumberFormat = '@'
+  try { $ws.Columns.Item($c).ColumnWidth = 11 } catch {}
+  return @{ Col = $c; Msg = "「$($kind.Sheet)」在 $letter 欄插入「$($kind.DateHead)」（JMSINC／JMSIBK 最後一欄 DELIVDATE），原本 $letter 欄以後的欄位往右移一欄" }
 }
 
 # 總表裡的實際日期欄：已經有同名表頭就用它；沒有就加在公式欄右邊第一欄（例如進貨 AF、退貨 AC）。
@@ -267,6 +284,12 @@ function Merge-Kind($wb, $kind, $src) {
     if ((Txt $ws.Cells.Item(1, 1).Value2).Trim() -ne $kind.Key) { throw "「$($kind.Sheet)」的 A1 不是「$($kind.Key)」，請確認選的是總表。" }
   }
   $n = $kind.NRaw
+  $vdate = $null
+  if ($Vendor) {   # 打單日期欄先插好（要在讀公式欄之前），新資料沒有日期就不插
+    $srcHasDate = $false; foreach ($r in $src) { if ($null -ne $r[$n]) { $srcHasDate = $true; break } }
+    $vdate = Get-VendorDateCol $ws $kind $srcHasDate
+    if ($vdate.Msg) { Say "[$($kind.Label)] $($vdate.Msg)" }
+  }
   $rep = if ($null -ne $kind.Rep) { [int]$kind.Rep } else { $n - 1 }   # 業務員是原始資料的最後一欄（進貨 V、退貨 U）；廠商的沒有業務員（-1）
   $oi = [Array]::IndexOf($kind.Head, 'DELIVORD')   # 第幾項（進貨 B 欄、退貨 C 欄）
   $last = Last-Row $ws 1
@@ -296,7 +319,7 @@ function Merge-Kind($wb, $kind, $src) {
   $useDate = $dMax -gt 0
   $exDates = $null
   if ($useDate) {
-    $dc0 = (Get-DateCol $ws $kind ($n + 40) $null $false).Col
+    $dc0 = if ($Vendor) { [int]$vdate.Col } else { (Get-DateCol $ws $kind ($n + 40) $null $false).Col }
     if ($dc0) { $exDates = Get-Values (Rng $ws 2 $dc0 $last $dc0) }
   }
   $outside = New-Object 'System.Collections.Generic.HashSet[string]'   # 單號在期間內、但實際日期在這次範圍外的單（轉月）：不問
@@ -438,13 +461,13 @@ function Merge-Kind($wb, $kind, $src) {
   }
   Say "[$($kind.Label)] 新增 $addOrders 張單（$($add.Count) 筆）、重複跳過 $dup 張單、只有業務員不同 $keptRep 張單、改用新資料 $($replace.Count) 張單"
 
-  $fcols = Get-FormulaCols $ws $n
+  $fcols = if ($vdate -and $vdate.Col) { Get-FormulaCols $ws $n ($vdate.Col + 1) } else { Get-FormulaCols $ws $n }
   $lastCol = if ($fcols.Count) { $fcols[$fcols.Count - 1].Col } else { $n }
   $ti = Get-ColTypes $ws $last $n
   $lo = Get-MainTable $ws
   # 實際日期欄（新資料有日期才新增）
   $hasDates = $false; foreach ($r in $src) { if ($null -ne $r[$n]) { $hasDates = $true; break } }
-  $dinfo = Get-DateCol $ws $kind $lastCol $lo $hasDates
+  $dinfo = if ($Vendor) { $vdate } else { Get-DateCol $ws $kind $lastCol $lo $hasDates }
   $dc = [int]$dinfo.Col; $dateNote = [string]$dinfo.Msg
   $lastAll = [math]::Max($lastCol, $dc)   # 排序、清空時要包含日期欄
   $dateFill = 0; $dateNew = 0
