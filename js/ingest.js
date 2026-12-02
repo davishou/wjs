@@ -517,5 +517,93 @@
       } });
     return { rows, sheet: sh.name, sheets: sheets.length };
   }
-  root.Ingest = { readCustBook, ingestXlsx, ingestFiles, readClassification, detectKind, parseDate, readRecvBook, readBuyFiles, sniffBuy, isBuyHeader };
+  // 年報 Excel（2026-12-02 使用者的格式，見 CLAUDE.md「年度三大報表」）：
+  //   「年報表」：第一列有 110、111…（民國年）的欄是金額，右邊一欄是百分比（營業成本那列右邊是成本率）；A 欄項目、B 欄子項目；紅字 = 推估
+  //   「應收帳款總表」：「113年」那欄起 8 欄一塊；每塊上一列是標題「02 / 台北地區」、這一列表頭「應收帳款、退貨金額…調整項」、下一列金額
+  //   「費用」：第一列 111、112…的欄是名稱、右邊一欄是金額
+  async function readFinBook(src) {
+    const X = root.XlsxStream;
+    const zip = await X.openZip(src);
+    const sheets = (await X.listSheets(zip)).filter((s) => zip.entries[s.path]);
+    const sst = X.parseSharedStrings(zip.entries['xl/sharedStrings.xml'] ? await zip.text('xl/sharedStrings.xml') : '');
+    const red = zip.entries['xl/styles.xml'] ? X.parseRedStyles(await zip.text('xl/styles.xml')) : [];
+    const grid = async (sh) => {
+      const G = []; let row = [];
+      await X.scanSheet(zip, sh.path, { maxCol: 120, stop: false,
+        onCell(col, kind, val, sty) { row[col] = { v: kind === 1 ? sst[val] : val, red: !!red[sty] }; },
+        onRowEnd(r) { G[r - 1] = row; row = []; } });
+      return G;
+    };
+    const cell = (G, r, c) => (G[r] && G[r][c] ? G[r][c].v : null);
+    const num = (v) => (typeof v === 'number' && isFinite(v) ? v : (typeof v === 'string' && /^-?[\d,]+(\.\d+)?$/.test(v.trim()) ? +v.replace(/,/g, '') : null));
+    const str = (v) => (typeof v === 'string' ? v.trim() : '');
+    const byName = (re) => sheets.find((s) => re.test(String(s.name).trim()));
+    const yearRow = (G, maxR = 12) => { // 找有 2 個以上民國年的那一列
+      for (let r = 0; r < Math.min(G.length, maxR); r++) {
+        const ys = {}; (G[r] || []).forEach((c, i) => { if (!c) return; const m = String(c.v).trim().match(/^(\d{2,3})\s*年?$/); if (m && +m[1] >= 90 && +m[1] <= 200) ys[i] = +m[1]; });
+        if (Object.keys(ys).length >= 2) return { r, ys };
+      }
+      return null;
+    };
+    const out = { pl: {}, ar: {}, exp: {}, found: [] };
+    // 年報表
+    const shPL = byName(/年報/);
+    if (shPL) {
+      const G = await grid(shPL), Y = yearRow(G);
+      if (Y) {
+        out.found.push(shPL.name);
+        for (const [c, y] of Object.entries(Y.ys)) {
+          const items = [];
+          for (let r = Y.r + 1; r < G.length; r++) {
+            const a = str(cell(G, r, 0)), b = str(cell(G, r, 1));
+            const label = a || b; if (!label) continue;
+            const cv = G[r] && G[r][+c];
+            const v = cv ? num(cv.v) : null, rate = num(cell(G, r, +c + 1));
+            items.push({ label, sub: !a && !!b, v, rate, est: !!(cv && cv.red && v != null) });
+          }
+          if (items.some((x) => x.v != null)) out.pl[y] = items;
+        }
+      }
+    }
+    // 應收帳款總表
+    const shAR = byName(/應收帳款總表|應收.*總表/);
+    if (shAR) {
+      const G = await grid(shAR), Y = yearRow(G);
+      if (Y) {
+        out.found.push(shAR.name);
+        const KEYS = { 應收帳款: 'ar', 退貨金額: 'ret', 補價金額: 'bu', 折率金額: 'disc', 稅金: 'tax', 其他: 'other', 實收金額: 'paid', 調整項: 'adj' };
+        const ycs = Object.keys(Y.ys).map(Number);
+        for (let r = Y.r + 1; r < G.length; r++) {
+          for (const c of ycs) {
+            if (str(cell(G, r, c)) !== '應收帳款') continue;
+            let title = str(cell(G, r - 1, c));
+            if (!title) for (const c2 of ycs) { const t = str(cell(G, r - 1, c2)); if (t) { title = t; break; } }
+            if (!title || /^total$|合計|總計/i.test(title)) continue;
+            const blk = { title };
+            const m = title.match(/^\s*(\d+)\s*[\/／]\s*(.+)$/);
+            blk.rep = m ? m[1] : ''; blk.region = m ? m[2].trim() : title;
+            let any = false;
+            for (let k = 0; k < 8; k++) { const key = KEYS[str(cell(G, r, c + k))]; if (!key) continue; const v = num(cell(G, r + 1, c + k)); blk[key] = v || 0; if (v) any = true; }
+            if (any) (out.ar[Y.ys[c]] = out.ar[Y.ys[c]] || []).push(blk);
+          }
+        }
+      }
+    }
+    // 費用
+    const shEx = byName(/^費用/);
+    if (shEx) {
+      const G = await grid(shEx), Y = yearRow(G);
+      if (Y) {
+        out.found.push(shEx.name);
+        for (const [c, y] of Object.entries(Y.ys)) {
+          const L = [];
+          for (let r = Y.r + 1; r < G.length; r++) { const n = str(cell(G, r, +c)), v = num(cell(G, r, +c + 1)); if (n && v != null) L.push({ name: n, amt: v }); }
+          if (L.length) out.exp[y] = L;
+        }
+      }
+    }
+    out.sheets = sheets.map((s) => s.name);
+    return out;
+  }
+  root.Ingest = { readCustBook, readFinBook, ingestXlsx, ingestFiles, readClassification, detectKind, parseDate, readRecvBook, readBuyFiles, sniffBuy, isBuyHeader };
 })(typeof self !== 'undefined' ? self : globalThis);

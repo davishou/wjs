@@ -123,6 +123,7 @@
       $$('.plan-view').forEach((s) => { if (s.id !== 'view-' + S.view) s.innerHTML = ''; }); // 同一套 id 只留一份
       if (/^inv/.test(S.view) && S.view !== 'invIdea') Inv.render(invCtx(), S.view);
       else if (S.view === 'crm') Crm.render(crmCtx());
+      else if (/^fin/.test(S.view) && S.view !== 'finIdea') Fin.render(finCtx(), S.view);
       else if (S.view === 'credit') { if (S.E) Credit.render({ ...buyCtx(), toast, saveMetaLight }); else $('#creditBody').innerHTML = '<div class="panel"><p class="empty">還沒有資料。到「資料與設定」匯入銷售資料（或按「看示範資料」）就能算信用額度。</p></div>'; }
       else Plans.render(S.view, { S, $, esc, go });
       return;
@@ -452,6 +453,30 @@
     toast(`已匯入 ${nf0.format(res.rows.length)} 位客戶的基本資料，已加密保存`);
     if (S.view === 'crm') renderView();
   }
+  // 匯入年報 Excel（2026-12-02，年度三大報表）
+  async function importFin(file) {
+    if (!S.E) { toast('請先匯入銷售資料（或看示範資料）'); return; }
+    let pw = null;
+    if (await isCfbFile(file)) { const r = await askImportPasswords(file.name, true, false, ''); if (!r) return; pw = r.xlsPw; }
+    toast('正在讀取年報…', 60000);
+    let d;
+    try {
+      d = await Promise.race([runWorker({ type: 'finBook', file, password: pw }, []),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('讀太久沒有回應，請重新整理頁面後再試一次')), 90000))]);
+    } catch (err) { worker && worker.terminate(); worker = null; toast('讀取失敗：' + (err.code === 'OLD_XLS' ? '這是舊版 .xls，請用 Excel 打開後「另存新檔」成 .xlsx 再匯入' : err.message), 8000); return; }
+    toast('讀完了', 1500);
+    const g = d.fin, yl = (o) => Object.keys(o || {}).sort().join('、') || '沒有';
+    if (!g.found.length) { toast(`找不到「年報表」「應收帳款總表」「費用」這幾張工作表（檔案裡是：${g.sheets.join('、')}）`, 9000); return; }
+    const nb = Object.values(g.ar).reduce((t, b) => t + b.length, 0);
+    const v = await ask({ title: '匯入年報', fields: [], submit: '匯入',
+      desc: `<p>「${esc(file.name)}」讀到：</p><ul><li>年報表：${yl(g.pl)} 年</li><li>應收帳款總表：${yl(g.ar)} 年（共 ${nf0.format(nb)} 個業務／地區）</li><li>費用：${yl(g.exp)} 年</li></ul>
+        <p class="hint">檔案裡有的年份會整年換成這次的；其他年份不動。只在這台電腦的瀏覽器裡處理，加密保存，不會傳到任何地方。</p>` });
+    if (!v) return;
+    await saveMetaLight({ fin: Fin.merge(S.meta && S.meta.fin, g, file.name) });
+    toast('已匯入年報，已加密保存');
+    if (/^fin/.test(S.view)) renderView();
+  }
+  const finCtx = () => ({ ...buyCtx(), go, toast, saveMetaLight, importFin, colorOf });
   const crmCtx = () => ({ ...buyCtx(), go, toast, saveMetaLight, creditOf, custColor, importCust });
   const invCtx = () => ({ ...buyCtx(), go, toast, inv: invData, saveInv, colorOf });
 

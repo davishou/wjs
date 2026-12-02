@@ -1252,3 +1252,17 @@ i.sw-dot { width: 14px; height: 14px; cursor: default; }
 button.sw-dot.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface) inset; }
 .sw-dot.c1 { background: var(--c1); } .sw-dot.c2 { background: var(--c2); } .sw-dot.c3 { background: var(--c3); } .sw-dot.c4 { background: var(--c4); } .sw-dot.c5 { background: var(--c5); } .sw-dot.c6 { background: var(--c6); } .sw-dot.c7 { background: var(--c7); } .sw-dot.c8 { background: var(--c8); }
 .sw-dot.c9 { background: var(--c9); } .sw-dot.c10 { background: var(--c10); } .sw-dot.c11 { background: var(--c11); } .sw-dot.c12 { background: var(--c12); } .sw-dot.c13 { background: var(--c13); } .sw-dot.c14 { background: var(--c14); } .sw-dot.c15 { background: var(--c15); } .sw-dot.c16 { background: var(--c16); }
+/* 年度三大報表：銀色、會閃的金屬光澤（2026-12-02） */
+.mini-app.silver .mini-ic, .plan-ic.silver { position: relative; overflow: hidden; background: linear-gradient(145deg, #ffffff 0%, #dfe4ea 20%, #a7b0bb 46%, #6b7480 70%, #d5dbe2 100%); color: #2f3640; fill: #2f3640; box-shadow: 0 5px 14px -6px #4a525c, inset 0 1px 0 rgba(255,255,255,.85); }
+.mini-app.silver .mini-ic::after, .plan-ic.silver::after { content: ''; position: absolute; top: -20%; bottom: -20%; left: -60%; width: 40%; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.95), rgba(255,255,255,0)); transform: skewX(-20deg); animation: goldSweep 3.6s ease-in-out infinite; animation-delay: .8s; }
+@media (prefers-reduced-motion: reduce) { .mini-app.silver .mini-ic::after, .plan-ic.silver::after { animation: none; } }
+.fin-t th small, .fin-t td small { display: block; font-size: .74rem; font-weight: 400; color: var(--ink-3, var(--ink-2)); }
+.fin-t tbody th { text-align: left; white-space: nowrap; font-weight: 500; }
+.fin-t tbody th.sub { padding-left: 1.6em; } .fin-t tbody th.sub2 { padding-left: 2.6em; }
+.fin-t tr.b th, .fin-t tr.b td { font-weight: 700; } .fin-t tr.tot td, .fin-t tr.tot th { border-top: 2px solid var(--line-strong); }
+.fin-t tr.exp th, .fin-t tr.exp td { font-size: .9rem; }
+.fin-t td.est, .est-key { color: #d0312d; } [data-theme="night"] .fin-t td.est, [data-theme="night"] .est-key { color: #ff6b66; }
+.fin-t td.warn { background: color-mix(in srgb, #f2c200 22%, transparent); }
+.fin-t tbody.ref th[colspan] { padding-top: 16px; color: var(--ink-2); font-size: .85rem; }
+.fin-t tbody.ref td, .fin-t tbody.ref th { color: var(--ink-2); }
+.table-wrap.tw-free { max-height: none; }

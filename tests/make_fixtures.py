@@ -484,6 +484,40 @@ def make_cust(fx):
     wb.save(os.path.join(fx, 'cust_book.xlsx'))
 
 
+def make_fin(fx):
+    # 假的年報（數字都是編的）：年報表（113、114 年，職工薪津紅字 = 推估）、應收帳款總表（兩個業務區塊 + TOTAL）、費用
+    from openpyxl.styles import Font
+    wb = openpyxl.Workbook()
+    ws = wb.active; ws.title = '年報表'
+    ws['C3'], ws['E3'], ws['G3'], ws['I3'], ws['K3'] = 110, 111, 112, 113, 114
+    rows = [('營業收入', None, 10000, 1, 12000, 1), ('   退貨', None, 500, .05, 600, .05), ('營業成本', None, 7800, .78, 9000, .75), ('   退貨成本', None, 312, .03, 360, .03),
+            ('銷貨折讓', None, 700, .07, 800, .07), ('營業毛利', None, 1012, .1, 2200, .18), ('營業費用', None, 900, .09, 1000, .08), ('職工薪津', None, 600, .06, 650, .05),
+            ('印刷費用', None, 100, .01, 120, .01), ('運費', None, None, None, None, None), (None, '鐵快貨運', 120, .01, 130, .01), (None, '新竹貨運', 80, .01, 100, .01), ('營業淨利', None, 112, .01, 1200, .1)]
+    for i, (a, b, v1, p1, v2, p2) in enumerate(rows):
+        r = 4 + i
+        if a: ws.cell(r, 1, a)
+        if b: ws.cell(r, 2, b)
+        if v1 is not None: ws.cell(r, 9, v1); ws.cell(r, 10, p1)
+        if v2 is not None: ws.cell(r, 11, v2); ws.cell(r, 12, p2)
+    ws['I11'].font = Font(color='FFFF0000')
+    ws2 = wb.create_sheet('應收帳款總表')
+    for col, y in [(1, '110年'), (10, '111年'), (19, '112年'), (28, '113年'), (37, '114年')]: ws2.cell(2, col, y)
+    hdr = ['應收帳款', '退貨金額', '補價金額', '折率金額', '稅金', '其他', '實收金額', '調整項']
+    for base, title, vals113, vals114 in [(4, '02 / 台北地區', [6000, 300, 100, 300, 280, -10, 5600, 0], [7000, 360, 120, 330, 320, 5, 6500, 10]),
+                                           (9, '小賣', [4000, 200, 80, 220, 175, 3, 3700, -2], [5000, 240, 90, 260, 220, 0, 4600, 0]),
+                                           (14, '14 / 新竹地區', [0] * 8, [0] * 8)]:
+        for col, vals in [(28, vals113), (37, vals114)]:
+            ws2.cell(base, col, title)
+            for k, h in enumerate(hdr): ws2.cell(base + 1, col + k, h); ws2.cell(base + 2, col + k, vals[k])
+    ws2.cell(20, 28, 'TOTAL')
+    for k, h in enumerate(hdr): ws2.cell(21, 28 + k, h); ws2.cell(22, 28 + k, 999999)
+    ws3 = wb.create_sheet('費用')
+    for col, y in [(3, 111), (5, 112), (7, 113), (9, 114), (11, 115)]: ws3.cell(2, col, y)
+    for i, (n, v) in enumerate([('印刷甲', 60), ('印刷乙', 40), ('汽車丙', 30), ('鐵快貨運', 120), ('某某雜支', 5)]):
+        ws3.cell(3 + i, 7, n); ws3.cell(3 + i, 8, v)
+    wb.save(os.path.join(fx, 'fin_book.xlsx'))
+
+
 if __name__ == '__main__':
     os.makedirs(FX, exist_ok=True)
     p = lambda n: os.path.join(FX, n)
@@ -498,6 +532,7 @@ if __name__ == '__main__':
     make_dated_master(p('master_dated.xlsx'))
     make_recv(FX)
     make_cust(FX)
+    make_fin(FX)
     encrypt_agile(p('class.xlsx'), p('class_agile.xlsx'), AGILE_PW)
     encrypt_agile(p('month.xlsx'), p('month_agile.xlsx'), AGILE_PW)
     encrypt_agile(p('plain.xlsx'), p('agile.xlsx'), AGILE_PW)

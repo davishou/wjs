@@ -12,6 +12,7 @@
   };
   // link：可以先到現有頁面看的（view id、按鈕字）
   I.crm = '<circle cx="9" cy="7.5" r="3.6"/><path d="M2.4 20.2c0-3.9 3-6.6 6.6-6.6s6.6 2.7 6.6 6.6z"/><path d="M16.2 4.6a3.3 3.3 0 0 1 0 6.3M18.4 13.9c2 .9 3.3 3 3.3 5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
+  I.fin = '<path d="M5 2.5h10.5L20 7v14.5H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M15 2.8V7.4h4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 18.5v-4h2.2v4zm3.9 0V10h2.2v8.5zm3.9 0v-6h2.2v6z"/>';
   const APPS = [
     { id: 'inv', live: true, name: '庫存系統', short: '庫存', color: '#2F9E5B', deep: '#1d6b3c', desc: '每個款號、尺寸、顏色現在還有多少，什麼時候該補貨、哪些放太久。',
       pages: [['inv', '即時庫存', '庫存'], ['invFlow', '進銷存', '進銷存'], ['invLow', '補貨提醒', '補貨'], ['invIdle', '多久沒動', '沒動'], ['invAge', '先進先出庫齡', '庫齡'], ['invCount', '盤點', '盤點'], ['invSet', '交貨天數', '交貨'], ['invIdea', '建議', '建議']],
@@ -38,6 +39,18 @@
       { t: '業務交接', d: '客戶換業務時，把歷史業績、拜訪紀錄、欠款、特殊條件一起交接，交接日後的業績算新業務。', need: '業務交接名單（總表更新工具已經有「業務交接.csv」）。' },
       { t: '活動名單', d: '依地區、類型、買過哪些款號挑出客戶名單，發新品或促銷訊息。', need: '客戶的 LINE 或手機（在客戶資料卡填）。' },
       { t: '客訴紀錄', d: '客人反映的問題、怎麼處理、多久解決，同一個問題重複發生時提醒。', need: '每次客訴登記。' },
+    ] },
+    { id: 'fin', live: true, silver: true, name: '年度三大報表', short: '報表', color: '#A7B0BB', deep: '#5D6672', desc: '每年的損益表（營業收入、成本、毛利、費用、淨利），以及應收帳款總表、費用明細；資產負債表、現金流量表還需要的資料。',
+      pages: [['fin', '損益表', '損益'], ['finAR', '應收帳款總表', '應收'], ['finExp', '費用明細', '費用'], ['finBS', '資產負債表', '資產'], ['finCF', '現金流量表', '現金'], ['finIdea', '建議', '建議']],
+      ideaDesc: '讓報表公正、每年可以比較的建議；已經做好的在左邊。', items: [
+      { t: '稅金不算營業收入，也不算費用', d: '應收帳款裡的稅金是幫政府代收的營業稅（5%），之後要繳給國稅局（扣掉進貨時付的稅）。放進損益表會讓收入看起來比較多，建議放在資產負債表的「應付營業稅」，損益表不放。', need: '每期 401 報表的銷項、進項稅額（會計師那邊有）。' },
+      { t: '「其他（尾數）」併入銷貨折讓', d: '尾數是收款時讓給客人的零頭，本質上就是折讓，金額小，建議和折率、補價一起算進銷貨折讓，前後年一致就好。', need: '不用新資料。' },
+      { t: '調整項不放損益表', d: '不足、保留、溢入、前先入這些是「什麼時候收到錢」的差異，不是賺或賠；放在應收帳款的餘額裡。只有確定收不回來的（客人倒了、談判減收）才轉成「呆帳損失」費用。', need: '每年確定收不回來的金額和原因。' },
+      { t: '營業成本用實際資料，不用固定比率', d: '用 77.99% 這種固定比率，每年的毛利率就只是假設，看不出真的變好或變壞。網站的銷售資料每一筆都有成本，可以算出每年實際的成本率；更準的做法是「期初存貨＋進貨－期末存貨」，需要年底盤點。', need: '銷售資料（已有）；更準的話要每年年底的存貨金額。', link: ['fin', '看損益表的成本率對照'] },
+      { t: '退貨成本不要統一打 8 折', d: '退回來的貨如果還能賣，成本應該全部退回（不打折）；壞掉不能賣的另外記「存貨損失」。統一 ×0.8 會讓每年的毛利都偏低一點，而且看不出退貨壞掉的損失有多大。', need: '退貨時記錄能不能再賣（或每年估一個比例並寫明）。' },
+      { t: '推估的數字一定要標出來', d: '紅字推估的數字（成本、薪資）在報表上一樣標紅，並寫推估方法；同一個項目每年用同一種方法，改方法時寫下來，避免比較時誤以為真的變好或變壞。', need: '不用新資料（網站會照 Excel 的紅字標）。' },
+      { t: '費用要補齊、分清楚', d: '110～112 年沒有費用紀錄，那幾年就不要算淨利（網站會顯示「費用未記錄」），不要用 0 代替。另外常漏掉的：勞健保、退休金、折舊（車子、房子、設備）、利息、營業外收入（利息、租金收入）、所得稅。', need: '會計師做的帳、薪資表、固定資產清單。' },
+      { t: '營業收入用銷售資料對帳', d: '應收帳款總表的營業收入，應該和網站銷售資料的銷貨金額差不多；差太多代表有漏登或重複。網站會把兩個數字並排，差異超過 1% 標出來。', need: '不用新資料。', link: ['fin', '看損益表的對照'] },
     ] },
     { id: 'hr', name: '薪資打卡系統', short: '薪資打卡', color: '#F08C2E', deep: '#b35f10', desc: '上下班打卡、請假加班、排班，到月底自動算薪資和業務獎金。', items: [
       { t: '上下班打卡', d: '用手機打卡（限公司 Wi-Fi 或定位範圍內），忘記打卡可以補登、主管核准。', need: '員工名單、上班地點、班別時間。' },
@@ -128,7 +141,8 @@
   const PIC = { 建議: '<path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2zM9 19h6v1.6a1.4 1.4 0 0 1-1.4 1.4h-3.2A1.4 1.4 0 0 1 9 20.6z"/>', 目標重點: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="1.8"/>',
     即時庫存: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7z"/>', 進銷存: '<path d="M3 4h18v4H3zm0 6h18v4H3zm0 6h18v4H3z"/>', 補貨提醒: '<path d="M12 2a6 6 0 0 0-6 6v5l-2 3v1h16v-1l-2-3V8a6 6 0 0 0-6-6zm-2 17a2 2 0 0 0 4 0z"/>',
     多久沒動: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 5v5.6l4 2.4-1 1.7-5-3V7z"/>', 先進先出庫齡: '<path d="M3 21V10h4v11zm7 0V4h4v17zm7 0v-7h4v7z"/>', 盤點: '<path d="M8 2h8v3H8zM5 4h2v3h10V4h2v18H5zm3 8 2 2 5-5 1.4 1.4L10 16.8 6.6 13.4z"/>',
-    交貨天數: '<path d="M1 5h13v10H1zm13 4h4l4 4v2h-8zM5 19.5a2 2 0 1 1 0-.1zm12 0a2 2 0 1 1 0-.1z"/>', 客戶基本資料: '<path d="M3 4h18v16H3zm3 3v4h5V7zm7 1v2h5V8zm0 4v2h5v-2zm-7 3v2h12v-2z"/>', 信用額度: '<path d="M2 5h20v14H2zm2 2v2h16V7zm0 5v5h16v-5zm2 2h5v1.6H6z"/>' };
+    交貨天數: '<path d="M1 5h13v10H1zm13 4h4l4 4v2h-8zM5 19.5a2 2 0 1 1 0-.1zm12 0a2 2 0 1 1 0-.1z"/>', 損益表: '<path d="M3 20h18v1.6H3zM5 11h3v8H5zm5.5-5h3v13h-3zM16 9h3v10h-3z"/>', 應收帳款總表: '<path d="M3 4h18v16H3zm2 2v3h14V6zm0 5v2h4v-2zm6 0v2h8v-2zm-6 4v2h4v-2zm6 0v2h8v-2z"/>', 費用明細: '<path d="M6 2h12v20l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 22zm3 5v1.8h6V7zm0 4v1.8h6V11zm0 4v1.8h4V15z"/>',
+    資產負債表: '<path d="M11 3h2v3h6l2.6 6.5A3.4 3.4 0 0 1 18.5 15a3.4 3.4 0 0 1-3.1-2.5L18 6.6V8h-5v12h4v2H7v-2h4V8H6v-1.4l2.6 5.9A3.4 3.4 0 0 1 5.5 15a3.4 3.4 0 0 1-3.1-2.5L5 6h6z"/>', 現金流量表: '<path d="M2 6h20v12H2zm2 2v8h16V8zm8 1.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"/>', 客戶基本資料: '<path d="M3 4h18v16H3zm3 3v4h5V7zm7 1v2h5V8zm0 4v2h5v-2zm-7 3v2h12v-2z"/>', 信用額度: '<path d="M2 5h20v14H2zm2 2v2h16V7zm0 5v5h16v-5zm2 2h5v1.6H6z"/>' };
   function navHtml(id, esc) {
     const a = BY[id]; if (!a) return '';
     return `<span class="tg-label">${esc(a.name)}</span>` + a.pages.map(([v, l, sh]) => `<a href="#${v}" data-view="${v}"><svg viewBox="0 0 24 24">${PIC[l] || PIC.建議}</svg><span class="t-long">${esc(l)}</span><span class="t-short">${esc(sh || l)}</span></a>`).join('');
@@ -137,7 +151,7 @@
 
   // 主選單右邊的小方塊
   function miniTiles(esc) {
-    return APPS.map((a) => `<a class="mini-app${a.gold ? ' gold' : ''}" href="#${a.id}" data-go="${a.id}" style="--pa:${a.color};--pa-deep:${a.deep}"><span class="mini-ic">${ic(a.id)}</span><span class="mini-t"><b><span class="mt-l">${esc(a.name)}</span><span class="mt-s">${esc(a.short)}</span></b><small>${a.gold ? '公司藍圖' : a.live ? '已啟用' : '規劃中'}</small></span></a>`).join('');
+    return APPS.map((a) => `<a class="mini-app${a.gold ? ' gold' : a.silver ? ' silver' : ''}" href="#${a.id}" data-go="${a.id}" style="--pa:${a.color};--pa-deep:${a.deep}"><span class="mini-ic">${ic(a.id)}</span><span class="mini-t"><b><span class="mt-l">${esc(a.name)}</span><span class="mt-s">${esc(a.short)}</span></b><small>${a.gold ? '公司藍圖' : a.live ? '已啟用' : '規劃中'}</small></span></a>`).join('');
   }
   function render(view, X) {
     const a = OF[view]; if (!a) return;
@@ -150,7 +164,7 @@
           <div class="goal-list">${g.items.map(([t, d]) => `<div class="goal-item"><b>${X.esc(t)}</b><span>${X.esc(d)}</span></div>`).join('')}</div></div>`).join('')}`;
       el.onclick = null; return;
     }
-    el.innerHTML = `<div class="view-head plan-head"><span class="plan-ic">${ic(a.id)}</span><div><h1>${X.esc(a.live ? a.name + '・建議' : a.name)} <span class="plan-tag">${a.live ? '還可以再加' : '規劃中'}</span></h1><p class="sub">${X.esc(a.ideaDesc || a.desc)}</p></div></div>
+    el.innerHTML = `<div class="view-head plan-head"><span class="plan-ic${a.silver ? " silver" : ""}">${ic(a.id)}</span><div><h1>${X.esc(a.live ? a.name + '・建議' : a.name)} <span class="plan-tag">${a.live ? '還可以再加' : '規劃中'}</span></h1><p class="sub">${X.esc(a.ideaDesc || a.desc)}</p></div></div>
       <p class="hint">下面是先放好的細項，點一項看它要做什麼、需要哪些資料。哪一項想先做、或要加減項目，跟我說就好。</p>
       <div class="plan-grid">${a.items.map((it, i) => {
         const k = a.id + i, on = !!open[k];

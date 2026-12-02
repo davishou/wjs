@@ -1,0 +1,229 @@
+// 年度三大報表（2026-12-02 使用者要求：銀色金屬光澤的小方塊）
+//   資料：S.meta.fin = { v: 1, pl: {年: [{label, sub, v, rate, est}]}, ar: {年: [{title, rep, region, ar, ret, bu, disc, tax, other, paid, adj}]}, exp: {年: [{name, amt}]}, rate: {年: 自己改的成本率}, src }
+//   來源：使用者的年報 Excel（「年報表」「應收帳款總表」「費用」三張）；Excel 沒有的年份用網站的收款登記（S.meta.recv）加總。
+//   損益表照使用者 Excel 的算法：
+//     營業收入 = 應收帳款合計；退貨 = 退貨合計；銷貨折讓 = 折率 + 補價
+//     營業成本 = 營業收入 × 成本率；退貨成本 = 成本率 × 退貨 × 0.8（使用者原本的推估，標紅）
+//     營業毛利 = 營業收入 − 退貨 − 營業成本 + 退貨成本 − 銷貨折讓；營業淨利 = 營業毛利 − 營業費用
+//   稅金、其他（尾數）、調整項先不放進損益，列在「還沒決定放哪裡」，等使用者決定（建議見「建議」頁）。
+(function (root) {
+  'use strict';
+  const EM = () => root.EngineMeta;
+  const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5h10.5L20 7v14.5H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M15 2.8V7.4h4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 18.5v-4h2.2v4zm3.9 0V10h2.2v8.5zm3.9 0v-6h2.2v6z"/></svg>';
+  const AR_COLS = [['ar', '應收帳款'], ['ret', '退貨金額'], ['bu', '補價金額'], ['disc', '折率金額'], ['tax', '稅金'], ['other', '其他'], ['paid', '實收金額'], ['adj', '調整項']];
+  const RET_COST_FACTOR = 0.8; // 使用者原本的推估：退貨成本 = 成本率 × 退貨 × 0.8
+  // 費用明細自動分類（名稱裡有這些字 → 年報表的項目）
+  const EXP_CAT = [['印刷費用', /印刷/], ['電腦維護', /電腦/], ['汽車保養', /汽車|輪胎|保養/], ['保險費', /保險|產險|壽險/], ['消防費', /消防/], ['會計費', /會計/], ['電梯維護', /電梯/],
+    ['運費', /貨運|運費|快遞|物流/], ['進口海運', /海運/], ['廣告費', /廣告/], ['水電費', /水電|電費|水費/], ['租金支出', /租金|房租/], ['交際費', /交際/], ['旅費', /旅費|出差/], ['交通費', /交通|油資|停車/], ['手續費', /手續費/], ['稅捐', /稅/]];
+  const catOf = (name) => (EXP_CAT.find(([, re]) => re.test(name)) || ['未分類'])[0];
+
+  const fin = (S) => (S.meta && S.meta.fin) || {};
+
+  // 收款登記（網站自己輸入的）依年 × 業務／地區加總
+  function recvBlocks(S, y) {
+    const rows = ((S.meta && S.meta.recv && S.meta.recv.rows) || []).filter((r) => Math.floor(r.ym / 100) === y);
+    if (!rows.length) return null;
+    const m = new Map(), months = new Set();
+    for (const r of rows) {
+      months.add(r.ym);
+      const rep = String(r.rep || '').trim(), region = String(r.region || '').trim() || '未分區';
+      const k = rep + '|' + region;
+      let b = m.get(k); if (!b) m.set(k, (b = { title: rep ? `${rep} / ${region}` : region, rep, region, ar: 0, ret: 0, bu: 0, disc: 0, tax: 0, other: 0, paid: 0, adj: 0 }));
+      ['ar', 'ret', 'bu', 'disc', 'tax', 'other', 'paid'].forEach((f) => { b[f] += +r[f] || 0; });
+      b.adj += (r.adj || []).reduce((t, a) => t + (a.s || 1) * (+a.amt || 0), 0);
+    }
+    return { blocks: [...m.values()], months: months.size };
+  }
+  // 銷售資料（對照用）：每年的銷貨金額、退貨金額、成本率（1 − 總毛利率）
+  function salesByYear(E) {
+    if (!E) return {};
+    const p = E.pivot({ rows: ['year'], cols: null, measures: ['sales', 'returns', 'margin'], filter: {} });
+    const o = {}; p.rows.forEach((r) => { const y = parseInt(r.labels[0], 10); o[y] = { sales: r.vals[0][0], returns: r.vals[0][1], rate: r.vals[0][2] == null ? null : 1 - r.vals[0][2] }; });
+    return o;
+  }
+  function years(S) {
+    const F = fin(S), ys = new Set([...Object.keys(F.pl || {}), ...Object.keys(F.ar || {}), ...Object.keys(F.exp || {})].map(Number));
+    ((S.meta && S.meta.recv && S.meta.recv.rows) || []).forEach((r) => ys.add(Math.floor(r.ym / 100)));
+    return [...ys].filter(Boolean).sort((a, b) => a - b);
+  }
+  function arOf(S, y) {
+    const F = fin(S);
+    if (F.ar && F.ar[y] && F.ar[y].length) return { blocks: F.ar[y], src: '年報 Excel' };
+    const r = recvBlocks(S, y);
+    return r ? { blocks: r.blocks, src: `收款登記（${r.months} 個月）`, partial: r.months < 12 } : null;
+  }
+  const sumBlocks = (bl) => { const t = {}; AR_COLS.forEach(([k]) => { t[k] = bl.reduce((s, b) => s + (+b[k] || 0), 0); }); return t; };
+
+  // 某一年的損益表
+  function pl(S, y, SY) {
+    const F = fin(S), items = (F.pl && F.pl[y]) || null;
+    const it = (lbl) => (items || []).find((x) => x.label.replace(/\s/g, '') === lbl);
+    const A = arOf(S, y), T = A ? sumBlocks(A.blocks) : null;
+    const r = { y, est: {} };
+    if (T) { r.rev = T.ar; r.ret = T.ret; r.disc = T.disc + T.bu; r.src = A.src; r.partial = A.partial; r.tax = T.tax; r.other = T.other; r.paid = T.paid; r.adj = T.adj; }
+    else if (items) { r.rev = (it('營業收入') || {}).v ?? null; r.ret = (it('退貨') || {}).v ?? null; r.disc = (it('銷貨折讓') || {}).v ?? null; r.src = '年報 Excel（年報表）'; ['rev', 'ret', 'disc'].forEach((k, i) => { const x = it(['營業收入', '退貨', '銷貨折讓'][i]); if (x && x.est) r.est[k] = true; }); }
+    if (r.rev == null) return null;
+    // 成本率：自己改的 > Excel 營業成本那列右邊的比率 > 銷售資料算的
+    const xc = it('營業成本'), xr = xc && xc.rate != null && xc.rate > 0 && xc.rate < 1.5 ? xc.rate : (xc && xc.v && r.rev ? xc.v / r.rev : null);
+    const sr = SY[y] && SY[y].rate;
+    const own = F.rate && F.rate[y];
+    r.rate = own ?? xr ?? sr ?? null;
+    r.rateSrc = own != null ? '自己設定' : xr != null ? '年報 Excel' : sr != null ? '銷售資料' : '';
+    r.rateX = xr; r.rateS = sr;
+    if (r.rate != null) {
+      r.cost = r.rev * r.rate; r.retCost = r.rate * (r.ret || 0) * RET_COST_FACTOR;
+      r.gross = r.rev - (r.ret || 0) - r.cost + r.retCost - (r.disc || 0);
+    }
+    // 營業費用：年報表「營業費用」和「營業淨利」中間的每一列；沒有的話用費用明細依名稱分類加總
+    r.exp = null;
+    if (items) {
+      const a = items.findIndex((x) => x.label === '營業費用'), b = items.findIndex((x) => x.label.replace(/\s/g, '') === '營業淨利');
+      if (a >= 0) {
+        const L = items.slice(a + 1, b > a ? b : undefined).filter((x) => x.label !== '營業淨利');
+        if (L.some((x) => x.v != null)) { r.exp = L.map((x) => ({ label: x.label, sub: x.sub, v: x.v, est: x.est })); r.expSrc = '年報表'; }
+      }
+    }
+    if (!r.exp && F.exp && F.exp[y] && F.exp[y].length) {
+      const m = new Map(); F.exp[y].forEach((e) => { const c = catOf(e.name); m.set(c, (m.get(c) || 0) + e.amt); });
+      r.exp = [...m.entries()].map(([label, v]) => ({ label, v })); r.expSrc = '費用明細';
+    }
+    r.expTotal = r.exp ? r.exp.reduce((t, x) => t + (+x.v || 0), 0) : null;
+    if (r.exp && r.exp.some((x) => x.est)) r.est.exp = true;
+    r.net = r.gross != null && r.expTotal != null ? r.gross - r.expTotal : null;
+    if (SY[y]) { r.sales = SY[y].sales; r.salesRet = SY[y].returns; }
+    return r;
+  }
+
+  const head = (X, title, sub) => `<div class="view-head plan-head"><span class="plan-ic silver">${ICON}</span><div><h1>${title}</h1><p class="sub">${sub}</p></div></div>`;
+  const importBar = (X) => `<div class="panel fin-imp"><div class="toolbar"><label class="btn primary" for="fnFile">匯入年報 Excel</label><input type="file" id="fnFile" accept=".xlsx,.xlsm" hidden>
+    <span class="muted">${(fin(X.S).src && fin(X.S).src.name) ? `目前用的是「${X.esc(fin(X.S).src.name)}」（${new Date(fin(X.S).src.at).toLocaleDateString()} 匯入）` : '讀「年報表」「應收帳款總表」「費用」三張工作表；在這台電腦的瀏覽器裡讀，加密保存，不會傳到任何地方。'}</span></div></div>`;
+  const bindImport = (X) => { const f = X.$('#fnFile'); if (f) f.onchange = (e) => { const x = e.target.files[0]; e.target.value = ''; if (x) X.importFin(x).catch((er) => X.toast('匯入失敗：' + er.message, 8000)); }; };
+  const noData = (X, el, title) => { el.innerHTML = head(X, title, '') + '<div class="panel"><p class="empty">還沒有資料。年報要和銷售資料一起加密保存，請先到「資料與設定」匯入銷售資料（或按「看示範資料」）。</p><p><button class="btn primary" data-go="data">到資料與設定</button></p></div>'; el.onclick = (e) => { if (e.target.closest('[data-go]')) X.go('data'); }; };
+
+  // ===== 損益表 =====
+  function renderPL(X) {
+    const { S, $, esc, fmt } = X, el = $('#view-fin');
+    if (!S.E) return noData(X, el, '損益表');
+    const SY = salesByYear(S.E), Y = years(S), P = Y.map((y) => pl(S, y, SY)).filter(Boolean);
+    const money = (v) => (v == null ? '—' : fmt.money(Math.round(v)));
+    const cellV = (r, v, est, pctBase = r.rev) => `<td class="n${est ? ' est' : ''}">${money(v)}${v != null && pctBase ? `<small>${fmt.pct(v / pctBase)}</small>` : ''}</td>`;
+    const rows = [];
+    const line = (label, get, opt = {}) => rows.push(`<tr class="${opt.cls || ''}"><th class="${opt.sub ? 'sub' : ''}">${label}</th>${P.map((r) => { const v = get(r); return v === undefined ? '<td></td>' : cellV(r, v, opt.est && opt.est(r)); }).join('')}</tr>`);
+    line('營業收入', (r) => r.rev, { cls: 'b', est: (r) => r.est.rev });
+    line('退貨', (r) => r.ret, { sub: 1, est: (r) => r.est.ret });
+    line('營業成本', (r) => r.cost ?? null, { est: () => true });
+    line('退貨成本', (r) => r.retCost ?? null, { sub: 1, est: () => true });
+    line('銷貨折讓（折率＋補價）', (r) => r.disc, { est: (r) => r.est.disc });
+    line('營業毛利', (r) => r.gross ?? null, { cls: 'b tot' });
+    // 費用：各年的項目聯集，照第一次出現的順序
+    const labs = []; P.forEach((r) => (r.exp || []).forEach((x) => { if (!labs.some((l) => l.label === x.label)) labs.push({ label: x.label, sub: x.sub }); }));
+    rows.push(`<tr class="b"><th>營業費用</th>${P.map((r) => (r.expTotal == null ? '<td class="n muted">費用未記錄</td>' : cellV(r, r.expTotal, r.est.exp))).join('')}</tr>`);
+    labs.forEach((l) => rows.push(`<tr class="exp"><th class="sub${l.sub ? '2' : ''}">${esc(l.label)}</th>${P.map((r) => { const x = (r.exp || []).find((e) => e.label === l.label); return x && x.v != null ? cellV(r, x.v, x.est) : '<td></td>'; }).join('')}</tr>`));
+    rows.push(`<tr class="b tot"><th>營業淨利</th>${P.map((r) => (r.net == null ? `<td class="n muted">${r.expTotal == null ? '費用未記錄' : '—'}</td>` : `<td class="n ${r.net < 0 ? 'bad' : ''}">${money(r.net)}<small>${fmt.pct(r.net / r.rev)}</small></td>`)).join('')}</tr>`);
+    const cmp = P.map((r) => { if (r.sales == null) return '<td class="n muted">—</td>'; const d = r.rev ? (r.sales - r.rev) / r.rev : 0; return `<td class="n${Math.abs(d) > 0.01 ? ' warn' : ''}">${money(r.sales)}<small>${r.rev ? (d >= 0 ? '+' : '') + fmt.pct(d) : ''}</small></td>`; }).join('');
+    el.innerHTML = head(X, '損益表', '每年賺多少：營業收入 − 退貨 − 成本 − 折讓 = 毛利，再減費用 = 營業淨利。<span class="est-key">紅字</span>是推估的數字。') + importBar(X) +
+      (P.length ? `<div class="panel"><div class="table-wrap tw-free"><table class="dt fin-t"><thead><tr><th></th>${P.map((r) => `<th class="n">${r.y} 年<small>${esc(r.src)}${r.partial ? '・未滿一年' : ''}</small></th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>
+        <tbody class="ref"><tr><th colspan="${P.length + 1}">對照與還沒決定放哪裡的項目（不算進上面的損益）</th></tr>
+        <tr><th>銷售資料的銷貨金額</th>${cmp}</tr>
+        <tr><th>稅金</th>${P.map((r) => `<td class="n">${money(r.tax)}</td>`).join('')}</tr>
+        <tr><th>其他（尾數）</th>${P.map((r) => `<td class="n">${money(r.other)}</td>`).join('')}</tr>
+        <tr><th>調整項</th>${P.map((r) => `<td class="n">${money(r.adj)}</td>`).join('')}</tr>
+        <tr><th>實收金額</th>${P.map((r) => `<td class="n">${money(r.paid)}</td>`).join('')}</tr></tbody></table></div>
+        <p class="hint">營業收入、退貨、銷貨折讓來自應收帳款總表（各業務、各區合計）。銷售資料的銷貨金額只是對照，差超過 1% 標黃，可能是漏登或重複。稅金、其他、調整項怎麼放請看「建議」。</p></div>
+      <div class="panel"><div class="panel-head"><h2>營業成本率</h2></div><p class="hint">營業成本 = 營業收入 × 成本率；退貨成本 = 成本率 × 退貨 × ${RET_COST_FACTOR}（照你原本 Excel 的算法）。可以改成用銷售資料算出來的實際成本率，或自己打。</p>
+        <div class="table-wrap tw-free"><table class="dt fin-t"><thead><tr><th>年</th><th class="n">年報 Excel</th><th class="n">銷售資料算的</th><th class="n">現在用</th><th>自己設定（%）</th></tr></thead><tbody>
+        ${P.map((r) => `<tr><td>${r.y}</td><td class="n">${r.rateX == null ? '—' : fmt.pct(r.rateX)}</td><td class="n">${r.rateS == null ? '—' : fmt.pct(r.rateS)}${r.rateS != null ? ` <button class="btn sm" data-use="${r.y}">用這個</button>` : ''}</td><td class="n"><b>${r.rate == null ? '—' : fmt.pct(r.rate)}</b><small>${esc(r.rateSrc)}</small></td>
+          <td><input class="num-in" type="number" step="0.01" min="0" max="150" data-rate="${r.y}" value="${fin(S).rate && fin(S).rate[r.y] != null ? +(fin(S).rate[r.y] * 100).toFixed(2) : ''}" placeholder="空白＝自動"></td></tr>`).join('')}</tbody></table></div></div>`
+        : '<div class="panel"><p class="empty">還沒有年報資料。按上面的「匯入年報 Excel」，或在「應收實收帳款」登記收款。</p></div>');
+    bindImport(X);
+    el.onclick = async (e) => {
+      const b = e.target.closest('[data-use]'); if (!b) return;
+      const y = +b.dataset.use, r = P.find((x) => x.y === y);
+      await saveRate(X, y, r.rateS); X.toast(`${y} 年改用銷售資料算的成本率`); renderPL(X);
+    };
+    el.onchange = async (e) => {
+      const t = e.target.closest('[data-rate]'); if (!t) return;
+      const v = t.value === '' ? null : +t.value / 100;
+      await saveRate(X, +t.dataset.rate, v != null && isFinite(v) && v >= 0 ? v : null); X.toast('已儲存成本率'); renderPL(X);
+    };
+    window.__fin = P.map((r) => ({ y: r.y, rev: r.rev, gross: r.gross, net: r.net, rate: r.rate })); // 測試用
+  }
+  async function saveRate(X, y, v) { const F = fin(X.S), rate = { ...(F.rate || {}) }; if (v == null) delete rate[y]; else rate[y] = v; await X.saveMetaLight({ fin: { ...F, rate } }); }
+
+  // ===== 應收帳款總表 =====
+  function renderAR(X) {
+    const { S, $, esc, fmt, nf0, Charts } = X, el = $('#view-finAR');
+    if (!S.E) return noData(X, el, '應收帳款總表');
+    const Y = years(S).filter((y) => arOf(S, y));
+    const F = (S.finF = S.finF || {}); if (!Y.includes(F.y)) F.y = Y[Y.length - 1];
+    const A = F.y ? arOf(S, F.y) : null;
+    el.innerHTML = head(X, '應收帳款總表', '各業務、各區的應收、退貨、補價、折率、稅金、其他、實收、調整項，每年合計。') + importBar(X) +
+      (A ? `<div class="toolbar"><label class="inline">年 <select id="faY">${Y.map((y) => `<option value="${y}" ${y === F.y ? 'selected' : ''}>${y} 年</option>`).join('')}</select></label><span class="muted">來源：${esc(A.src)}</span></div>
+      <div class="panel"><div class="panel-head"><h2>各業務、各區的應收帳款</h2></div><div id="faChart"></div></div>
+      <div class="panel"><div class="table-wrap tw-free" id="faT"></div></div>` : '<div class="panel"><p class="empty">還沒有應收帳款總表的資料。</p></div>');
+    bindImport(X);
+    if (!A) return;
+    $('#faY').onchange = (e) => { F.y = +e.target.value; renderAR(X); };
+    const bl = A.blocks.slice().sort((a, b) => b.ar - a.ar), T = sumBlocks(bl);
+    Charts.hbars($('#faChart'), { rows: bl.map((b) => ({ label: b.title, value: b.ar, cls: b.rep ? X.colorOf('rep', b.rep) : 'c16', note: fmt.pct(T.ar ? b.ar / T.ar : 0) })), fmt: fmt.big, limit: 30 });
+    const tr = (b, cls = '') => `<tr class="${cls}"><td>${esc(b.title)}</td>${AR_COLS.map(([k]) => `<td class="n">${fmt.money(Math.round(b[k] || 0))}</td>`).join('')}</tr>`;
+    $('#faT').innerHTML = `<table class="dt fin-t"><thead><tr><th>業務／地區</th>${AR_COLS.map(([, l]) => `<th class="n">${l}</th>`).join('')}</tr></thead><tbody>${bl.map((b) => tr(b)).join('')}
+      ${tr({ title: 'TOTAL', ...T }, 'b tot')}<tr class="muted"><td>佔應收帳款</td>${AR_COLS.map(([k]) => `<td class="n">${T.ar ? fmt.pct(T[k] / T.ar) : '—'}</td>`).join('')}</tr></tbody></table>`;
+    window.__finAR = { y: F.y, n: bl.length, ar: T.ar };
+  }
+
+  // ===== 費用明細 =====
+  function renderExp(X) {
+    const { S, $, esc, fmt } = X, el = $('#view-finExp');
+    if (!S.E) return noData(X, el, '費用明細');
+    const FX = fin(S), Y = Object.keys(FX.exp || {}).map(Number).sort((a, b) => a - b);
+    const F = (S.finE = S.finE || {}); if (!Y.includes(F.y)) F.y = Y[Y.length - 1];
+    const L = F.y ? FX.exp[F.y] : null;
+    el.innerHTML = head(X, '費用明細', '一筆一筆的費用，依名稱自動分到年報表的項目，和年報表的數字對照。') + importBar(X) +
+      (L ? `<div class="toolbar"><label class="inline">年 <select id="feY">${Y.map((y) => `<option value="${y}" ${y === F.y ? 'selected' : ''}>${y} 年</option>`).join('')}</select></label></div>
+      <div class="grid2"><div class="panel"><div class="panel-head"><h2>依項目合計</h2></div><p class="hint">名稱裡有「印刷」「汽車」「電梯」這些字就自動分類；和年報表差很多的標黃。</p><div class="table-wrap" id="feSum"></div></div>
+      <div class="panel"><div class="panel-head"><h2>每一筆（${L.length} 筆）</h2></div><div class="table-wrap" id="feList"></div></div></div>` : '<div class="panel"><p class="empty">年報 Excel 裡還沒有「費用」的資料。</p></div>');
+    bindImport(X);
+    if (!L) return;
+    $('#feY').onchange = (e) => { F.y = +e.target.value; renderExp(X); };
+    const m = new Map(); L.forEach((e) => { const c = catOf(e.name); m.set(c, (m.get(c) || 0) + e.amt); });
+    const items = (FX.pl && FX.pl[F.y]) || [];
+    const plV = (c) => { const x = items.find((i) => i.label === c); return x ? x.v : null; };
+    $('#feSum').innerHTML = `<table class="dt"><thead><tr><th>項目</th><th class="n">明細合計</th><th class="n">年報表</th><th class="n">差</th></tr></thead><tbody>${[...m.entries()].sort((a, b) => b[1] - a[1]).map(([c, v]) => {
+      const p = plV(c), d = p == null ? null : v - p;
+      return `<tr><td>${esc(c)}</td><td class="n">${fmt.money(Math.round(v))}</td><td class="n">${p == null ? '—' : fmt.money(Math.round(p))}</td><td class="n${d && Math.abs(d) > Math.max(1, Math.abs(p) * 0.01) ? ' warn' : ''}">${d == null ? '' : fmt.money(Math.round(d))}</td></tr>`; }).join('')}</tbody></table>`;
+    $('#feList').innerHTML = `<table class="dt"><thead><tr><th>名稱</th><th>分到</th><th class="n">金額</th></tr></thead><tbody>${L.map((e) => `<tr><td>${esc(e.name)}</td><td>${esc(catOf(e.name))}</td><td class="n">${fmt.money(e.amt)}</td></tr>`).join('')}</tbody></table>`;
+  }
+
+  // ===== 資產負債表、現金流量表：還需要的資料 =====
+  const NEED = {
+    finBS: ['資產負債表', '某一天（通常是年底）公司有什麼（資產）、欠什麼（負債）、老闆的錢（權益）。', [
+      ['現金、銀行存款', '年底各銀行帳戶餘額', '還沒有'], ['應收帳款', '收款登記可以算還沒收的錢；年底的實際餘額更準', '部分有（收款登記）'], ['應收票據', '收到還沒到期的支票（收款登記的支票明細）', '部分有'],
+      ['存貨', '年底盤點的金額；庫存系統的帳上金額可以參考，但目前不準', '參考（庫存系統）'], ['車子、房子、設備', '買進價格、年份，每年折舊', '還沒有'],
+      ['應付帳款', '欠工廠的貨款（進貨表的 PAY 欄可能是付款紀錄，待確認）', '還沒有'], ['應付營業稅', '銷項稅額 − 進項稅額（401 報表）', '還沒有'], ['借款', '銀行借款餘額', '還沒有'], ['股本、保留盈餘', '公司登記資本額、歷年累積的盈餘', '還沒有']]],
+    finCF: ['現金流量表', '一年裡現金從哪裡來、花到哪裡去：營業、投資（買設備）、籌資（借款、分紅）三塊。', [
+      ['營業收到的現金', '實收金額（應收帳款總表已有）', '有'], ['付給工廠的現金', '進貨付款紀錄（PAY 欄待確認）', '還沒有'], ['付的費用、薪資', '費用明細（已有，113 年起）', '部分有'],
+      ['買賣設備、車子', '固定資產清單', '還沒有'], ['借款、還款、股東往來、分紅', '銀行對帳單、股東往來', '還沒有'], ['年初、年底現金', '銀行帳戶餘額', '還沒有']]],
+  };
+  function renderNeed(X, view) {
+    const [title, sub, L] = NEED[view], el = X.$('#view-' + view);
+    el.innerHTML = head(X, title, sub) + `<div class="panel"><div class="panel-head"><h2>需要的資料</h2></div><div class="table-wrap"><table class="dt"><thead><tr><th>項目</th><th>從哪裡來</th><th>目前</th></tr></thead><tbody>
+      ${L.map(([a, b, c]) => `<tr><td><b>${X.esc(a)}</b></td><td>${X.esc(b)}</td><td class="${c === '有' ? 'ok' : c === '還沒有' ? 'muted' : 'soon'}">${X.esc(c)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="hint">這些資料齊了就能做出來。可以先從會計師每年做的帳拿年底數字。</p></div>`;
+  }
+
+  function render(X, view) {
+    if (view === 'finAR') return renderAR(X);
+    if (view === 'finExp') return renderExp(X);
+    if (NEED[view]) return renderNeed(X, view);
+    return renderPL(X);
+  }
+  // 匯入時把 Excel 讀到的合進 S.meta.fin：檔案裡有的年份整年取代（每一張表分開算）
+  function merge(F0, got, name) {
+    const F = { ...(F0 || {}), v: 1 };
+    ['pl', 'ar', 'exp'].forEach((k) => { F[k] = { ...(F[k] || {}) }; Object.entries(got[k] || {}).forEach(([y, v]) => { F[k][y] = v; }); });
+    F.src = { name, at: Date.now() };
+    return F;
+  }
+  root.Fin = { render, merge, pl, salesByYear, years, recvBlocks, catOf, ICON };
+})(window);

@@ -225,7 +225,7 @@
           if (b[i + 1] !== 99 || (b[i + 2] !== 32 && b[i + 2] !== 62 && b[i + 2] !== 47)) { i++; continue; }
           // <c ...
           let j = i + 2;
-          let col = -1, t = 0; // t: 0 n, 1 s, 2 str, 3 b, 4 inlineStr, 5 e
+          let col = -1, t = 0, sty = 0; // t: 0 n, 1 s, 2 str, 3 b, 4 inlineStr, 5 e；sty：樣式編號（s=，年報讀紅字用）
           while (j < end && b[j] !== 62) {
             if (b[j] === 32) {
               const a = b[j + 1];
@@ -233,6 +233,8 @@
                 const s0 = j + 4; let s1 = s0;
                 while (b[s1] >= 65 && b[s1] <= 90) s1++;
                 col = colIndexFromBytes(b, s0, s1);
+              } else if (a === 115 && b[j + 2] === 61 && b[j + 3] === 34) { // s=
+                let n = 0, q = j + 4; while (b[q] >= 48 && b[q] <= 57) { n = n * 10 + (b[q] - 48); q++; } sty = n;
               } else if (a === 116 && b[j + 2] === 61) { // t=
                 const c0 = b[j + 4];
                 if (c0 === 115) t = (b[j + 5] === 116) ? 2 : 1; // str / s
@@ -259,7 +261,7 @@
               const mm = seg.match(/<t[^>]*>([\s\S]*?)<\/t>/g);
               let s = '';
               if (mm) for (const x of mm) s += x.replace(/<[^>]+>/g, '');
-              handlers.onCell(col, 2, unescapeXml(s));
+              handlers.onCell(col, 2, unescapeXml(s), sty);
             } else {
               // 找 <v>
               let v = i;
@@ -267,10 +269,10 @@
               if (v < ce) {
                 const vs = v + 3; let ve = vs;
                 while (ve < ce && b[ve] !== 60) ve++;
-                if (t === 0) handlers.onCell(col, 0, numFrom(b, vs, ve));
-                else if (t === 1) handlers.onCell(col, 1, numFrom(b, vs, ve));
-                else if (t === 2) handlers.onCell(col, 2, unescapeXml(TD.decode(b.subarray(vs, ve))));
-                else if (t === 3) handlers.onCell(col, 3, b[vs] === 49 ? 1 : 0);
+                if (t === 0) handlers.onCell(col, 0, numFrom(b, vs, ve), sty);
+                else if (t === 1) handlers.onCell(col, 1, numFrom(b, vs, ve), sty);
+                else if (t === 2) handlers.onCell(col, 2, unescapeXml(TD.decode(b.subarray(vs, ve))), sty);
+                else if (t === 3) handlers.onCell(col, 3, b[vs] === 49 ? 1 : 0, sty);
               }
             }
           }
@@ -307,5 +309,16 @@
     void ROW_END;
   }
 
-  root.XlsxStream = { openZip, listSheets, parseSharedStrings, scanSheet };
+  // styles.xml → 每個樣式編號的字是不是紅色（年報裡紅字 = 推估）
+  function parseRedStyles(xml) {
+    const fontsXml = (xml.match(/<fonts[^>]*>([\s\S]*?)<\/fonts>/) || [])[1] || '';
+    const fonts = (fontsXml.match(/<font>[\s\S]*?<\/font>|<font\/>|<font [\s\S]*?<\/font>/g) || []).map((f) => {
+      const m = f.match(/<color[^>]*rgb="([0-9A-Fa-f]{6,8})"/); if (!m) return false;
+      const h = m[1].slice(-6), r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), bl = parseInt(h.slice(4, 6), 16);
+      return r >= 0xb0 && g <= 0x70 && bl <= 0x70;
+    });
+    const xfsXml = (xml.match(/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/) || [])[1] || '';
+    return (xfsXml.match(/<xf\b[^>]*>/g) || []).map((x) => { const m = x.match(/fontId="(\d+)"/); return !!(m && fonts[+m[1]]); });
+  }
+  root.XlsxStream = { openZip, listSheets, parseSharedStrings, scanSheet, parseRedStyles };
 })(typeof self !== 'undefined' ? self : globalThis);

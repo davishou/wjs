@@ -152,7 +152,7 @@ async def main():
     await page.fill('#lockPw','測試pw123'); await page.click('#lockGo')
     await page.wait_for_selector('#lock[hidden]', state='attached')
     ok(await page.evaluate('document.body.dataset.view') == 'home', '開鎖後先到主選單')
-    ok(await page.locator('#homeMini .mini-app').count() == 7, '主選單右邊有庫存、客戶管理、4 個規劃中的小方塊＋系統目標')
+    ok(await page.locator('#homeMini .mini-app').count() == 8, '主選單右邊有庫存、客戶管理、年度三大報表、4 個規劃中的小方塊＋系統目標')
     for pid, nm in [('hr', '薪資打卡系統'), ('glb', '全球化版圖計畫'), ('lab', '研發研究專區'), ('mkt', '廣告行銷策畫')]:
         await page.click(f'#homeMini [data-go={pid}]'); await page.wait_for_selector(f'#view-{pid}:not([hidden]) .plan-card')
         n = await page.locator(f'#view-{pid} .plan-card').count()
@@ -1390,6 +1390,27 @@ async def demo_mode(b):
     await pg.uncheck('#cmAct'); await pg.fill('#cmQ', 'ZT00'); await pg.wait_for_timeout(500)
     ok(await pg.locator('#cmTable tbody tr').count() == 3 and '沒有交易' in await pg.text_content('#cmTable'), '還沒有交易的客戶也列在客戶基本資料')
     await pg.check('#cmAct'); await pg.fill('#cmQ', ''); await pg.wait_for_timeout(400)
+    # 年度三大報表：匯入年報 Excel（假的數字）
+    await nav(pg, 'fin'); await pg.wait_for_timeout(300)
+    ok(await pg.evaluate('document.body.dataset.app') == 'fin' and await pg.evaluate("[...document.querySelectorAll('#navPlan a')].map(a => a.dataset.view)") == ['fin', 'finAR', 'finExp', 'finBS', 'finCF', 'finIdea']
+       and await pg.evaluate("getComputedStyle(document.querySelector('#view-fin .plan-ic.silver'), '::after').animationName") == 'goldSweep', '年度三大報表：銀色會閃，左邊是損益表、應收帳款總表、費用明細、資產負債表、現金流量表、建議')
+    await pg.set_input_files('#fnFile', FX + '/fin_book.xlsx'); await pg.wait_for_selector('#dlg[open]')
+    ok('113、114' in await pg.text_content('#dlg'), '匯入年報：讀到年報表、應收帳款總表、費用')
+    await pg.click('#dlgOk'); await pg.wait_for_timeout(600)
+    f113 = next((x for x in await pg.evaluate('window.__fin') if x['y'] == 113), None)
+    ok(f113 and f113['rev'] == 10000 and abs(f113['gross'] - 1312) < 0.01 and abs(f113['net'] - 412) < 0.01 and await pg.evaluate(VAULT_CT) == before,
+       f'損益表：營業收入 = 應收合計、折讓 = 折率＋補價、成本 = 收入 × 成本率、退貨成本 × 0.8、淨利 = 毛利 − 費用（{f113}）')
+    ok(await pg.locator('#view-fin td.est').count() >= 3 and '費用未記錄' not in await pg.text_content('#view-fin tbody tr.tot:last-child'), '損益表：紅字推估（成本、退貨成本、Excel 紅字的薪資）')
+    await pg.fill('#view-fin input[data-rate="113"]', '70'); await pg.locator('#view-fin input[data-rate="113"]').dispatch_event('change'); await pg.wait_for_timeout(400)
+    f113 = next((x for x in await pg.evaluate('window.__fin') if x['y'] == 113), None)
+    ok(abs(f113['rate'] - 0.7) < 1e-9 and abs(f113['gross'] - (10000 - 500 - 7000 + 280 - 700)) < 0.01, '損益表：成本率可以自己改')
+    await nav(pg, 'finAR'); await pg.wait_for_timeout(300); await pg.select_option('#faY', '113'); await pg.wait_for_timeout(300)
+    ar = await pg.evaluate('window.__finAR')
+    ok(ar['n'] == 2 and ar['ar'] == 10000 and 'TOTAL' in await pg.text_content('#faT'), f'應收帳款總表：各業務／地區（空的、TOTAL 不算）{ar}')
+    await nav(pg, 'finExp'); await pg.wait_for_timeout(300)
+    ok('印刷費用' in await pg.text_content('#feSum') and await pg.locator('#feList tbody tr').count() == 5, '費用明細：依名稱自動分類、和年報表對照')
+    await nav(pg, 'finIdea'); await pg.wait_for_timeout(200)
+    ok(await pg.locator('#view-finIdea .plan-card').count() >= 6, '年度三大報表的建議')
     await nav(pg, 'data'); await pg.set_input_files('#fileXlsx', FX + '/plain.xlsx'); await pg.wait_for_timeout(400)
     ok('回到我的資料' in await pg.text_content('#toast') and await pg.evaluate(VAULT_CT) == before, '示範中匯入 Excel 會被擋下，請先回到自己的資料')
     for sel in ('#packExport', '#changePw'):
