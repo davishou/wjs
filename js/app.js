@@ -429,7 +429,12 @@
     let pw = null;
     if (await isCfbFile(file)) { const r = await askImportPasswords(file.name, true, false, ''); if (!r) return; pw = r.xlsPw; }
     let d;
-    try { d = await runWorker({ type: 'custBook', file, password: pw }, []); } catch (err) { worker && worker.terminate(); worker = null; toast('讀取失敗：' + err.message, 6000); return; }
+    toast('正在讀取客戶資料…', 60000);
+    try {
+      d = await Promise.race([runWorker({ type: 'custBook', file, password: pw }, []),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('讀太久沒有回應，請重新整理頁面後再試一次')), 90000))]);
+    } catch (err) { worker && worker.terminate(); worker = null; toast('讀取失敗：' + (err.code === 'OLD_XLS' ? '這是舊版 .xls，請用 Excel 打開後「另存新檔」成 .xlsx 再匯入' : err.message), 8000); return; }
+    toast('讀完了', 1500);
     const res = d.cust;
     if (!res.rows.length) { toast(`這個 Excel 的「${res.sheet || '最後一個工作表'}」裡找不到客戶（B 欄要是客戶代碼、C 欄客戶名）`, 7000); return; }
     const C = (S.meta && S.meta.crm && S.meta.crm.cards) || {};
@@ -1255,7 +1260,9 @@
   // 資料與設定
   // =====================================================
   let worker = null;
-  function getWorker() { if (!worker) worker = new Worker('js/worker.js'); return worker; }
+  // ?t= 讓瀏覽器每次開網站都拿最新的 worker（GitHub Pages 會讓瀏覽器暫存 10 分鐘，剛更新時新舊會混在一起）
+  const WORKER_URL = 'js/worker.js?t=' + Date.now();
+  function getWorker() { if (!worker) worker = new Worker(WORKER_URL); return worker; }
   function runWorker(msg, transfer, onProgress) {
     return new Promise((resolve, reject) => {
       const w = getWorker();

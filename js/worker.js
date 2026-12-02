@@ -1,5 +1,6 @@
 // 背景執行緒：讀取 Excel 並轉成資料集，不會卡住畫面。
-importScripts('office-crypto.js', 'xlsx-stream.js', 'dbf.js', 'ingest.js', 'dataset.js');
+// 2026-12-02：網址後面的 ?t= 讓瀏覽器拿最新版（不然可能用到舊的暫存，新功能沒反應）
+importScripts(...['office-crypto.js', 'xlsx-stream.js', 'dbf.js', 'ingest.js', 'dataset.js'].map((f) => f + self.location.search));
 
 let last = 0;
 function report(s) {
@@ -115,6 +116,8 @@ self.onmessage = async (e) => {
       const raw = await self.Dataset.openPack(e.data.buf, password);
       const buf = self.Dataset.serialize(raw);
       self.postMessage({ type: 'done', buf }, [buf]);
+    } else {
+      throw new Error('網站剛更新，請重新整理頁面（或關掉再打開）後再試一次');
     }
   } catch (err) {
     self.postMessage({ type: 'error', code: err && err.code, message: err && err.message ? err.message : String(err) });

@@ -62,7 +62,7 @@
     X.table($('#cmTable'), cols, rows, { limit: 200, sort: F.sort, onSort: (k) => { F.sort = X.toggleSort(F.sort, k); render(X); }, onRow: (c) => openCard(X, c), empty: '沒有符合的客戶' });
     $('#cmQ').oninput = (e) => { clearTimeout(render.t); render.t = setTimeout(() => { F.q = e.target.value.trim(); render(X); const q = $('#cmQ'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 250); };
     $('#cmAct').onchange = (e) => { F.act = e.target.checked; render(X); };
-    $('#cmFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) X.importCust(f); };
+    $('#cmFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) X.importCust(f).catch((er) => X.toast('匯入失敗：' + er.message, 8000)); };
     $('#cmCsv').onclick = () => X.downloadCsv('客戶基本資料.csv', ['代號', '客戶', '地區', '業務', ...FIELDS.map((f) => f[1]), '第一次買', '最近一次', '近12個月淨銷售', '信用額度'],
       rows.map((c) => [c.code, c.name, c.region, c.rep, ...FIELDS.map(([f]) => c.card[f] || ''), EM().ymLabel(c.first), c.lastDate ? EM().dayLabel(c.lastDate) : EM().ymLabel(c.last), Math.round(c.net12), c.limit ?? '']));
     el.onclick = null;

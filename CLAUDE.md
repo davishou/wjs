@@ -160,6 +160,7 @@ BB/BC/BI 對照表整張改成和 AK/AT/BM 一樣，其他對照表只加進貨�
 - 客戶管理 → 客戶基本資料「匯入客戶資料 Excel」→ worker `custBook` → `Ingest.readCustBook`（可以有開啟密碼）→ `Crm.mergeBook` 合進 `S.meta.crm.cards[代號]`：name、full、addr、phone、owner、contact（G 欄）、repCode、addrTel（E 欄原文）。Excel 有值的欄位覆蓋，自己填的（付款條件、備註、拜訪紀錄…）不動。
 - E 欄用 `Crm.splitAddrTel` 拆：0 開頭的電話號碼（可帶 TEL／電話／傳真、括號區碼、分機）抓出來當電話，剩下當地址；資料卡顯示原文對照。真資料拆得對不對要請使用者看。
 - 資料表裡有、還沒有交易的客戶也列在客戶基本資料（標「沒有交易」）。
+- 2026-12-02 使用者第一次匯入沒反應、沒有任何訊息：很可能是剛更新時瀏覽器用了暫存的舊 worker.js（GitHub Pages 讓瀏覽器暫存 10 分鐘），舊 worker 不認得 `custBook` 就不回應。修正：worker 網址加 `?t=開網站時間`（裡面的 importScripts 也帶同樣的 ?t），不認得的指令一律回錯誤，匯入時先顯示「正在讀取」、90 秒沒回應就報錯；sw 離線時用 `ignoreSearch` 找快取。
 
 ## 信用額度（2026-11-26，使用者決定）
 - 額度 = 近 12 個月平均每月淨銷售（出貨 − 退貨、不含稅）× 2，取到千位；買不到 12 個月用實際月數。可以手動改：`S.meta.credit = {客戶代號: 金額}`，清空 = 自動。
