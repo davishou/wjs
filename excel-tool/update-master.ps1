@@ -333,7 +333,7 @@ function Merge-Kind($wb, $kind, $src) {
     if ($groups.ContainsKey($k)) { $hits.Add($i + 1); continue }
     $y = Ym $k
     $d = 0
-    if ($exDates) { $t = DateText $exDates[$i, 1]; if ($t) { [void][int]::TryParse($t, [ref]$d) } }
+    if ($null -ne $exDates) { $t = DateText $exDates[$i, 1]; if ($t) { [void][int]::TryParse($t, [ref]$d) } }
     $inRange = if ($d -gt 0) { $d -ge $dMin -and $d -le $dMax } else { $y -ge $srcMin -and $y -le $srcMax }
     if ($k -ne '' -and -not $inRange -and $d -gt 0 -and $y -ge $srcMin -and $y -le $srcMax) { [void]$outside.Add($k) }
     if ($k -ne '' -and $inRange) {
@@ -459,7 +459,7 @@ function Merge-Kind($wb, $kind, $src) {
     }
     $replace.Add([pscustomobject]@{ Key = $k; Rows = $exRows[$k]; New = $merged; ExCount = $ex.Count; Cols = $cols })
   }
-  Say "[$($kind.Label)] 新增 $addOrders 張單（$($add.Count) 筆）、重複跳過 $dup 張單、只有業務員不同 $keptRep 張單、改用新資料 $($replace.Count) 張單"
+  Say "[$($kind.Label)] 新增 $addOrders 張單（$($add.Count) 筆）、重複跳過 $dup 張單、$(if ($rep -ge 0) { "只有業務員不同 $keptRep 張單、" })改用新資料 $($replace.Count) 張單"
 
   $fcols = if ($vdate -and $vdate.Col) { Get-FormulaCols $ws $n ($vdate.Col + 1) } else { Get-FormulaCols $ws $n }
   $lastCol = if ($fcols.Count) { $fcols[$fcols.Count - 1].Col } else { $n }
