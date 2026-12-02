@@ -35,11 +35,19 @@
     return { blocks: [...m.values()], months: months.size };
   }
   // 銷售資料（對照用）：每年的銷貨金額、退貨金額、成本率（1 − 總毛利率）
+  // 2026-12-02 使用者決定：年度三大報表一律依「單號月份」（A 欄的帳款月份，和應收帳款總表同一個基準），不跟著「資料與設定」的月份依據。
+  //   公司打單日期就是出貨日期，但帳款月份會依收款日往後算（例如中部 20 號結帳，21 號以後的單算下個月；季節性商品先出貨、晚兩個月算帳）。
   function salesByYear(E) {
     if (!E) return {};
-    const p = E.pivot({ rows: ['year'], cols: null, measures: ['sales', 'returns', 'margin'], filter: {} });
-    const o = {}; p.rows.forEach((r) => { const y = parseInt(r.labels[0], 10); o[y] = { sales: r.vals[0][0], returns: r.vals[0][1], rate: r.vals[0][2] == null ? null : 1 - r.vals[0][2] }; });
-    return o;
+    const ds = E.ds, oc = ds.str.ord.codes, yOf = ds.str.ord.dict.map((o) => { const v = parseInt(String(o).slice(0, 3), 10); return Number.isNaN(v) ? 0 : v; });
+    const amt = ds.num.amt, prof = ds.num.profit, src = ds.src, m = {};
+    for (let i = 0; i < ds.n; i++) {
+      const y = yOf[oc[i]]; if (!y) continue;
+      const a = m[y] || (m[y] = { sales: 0, returns: 0, profit: 0 });
+      if (src[i]) a.returns += amt[i]; else { a.sales += amt[i]; a.profit += prof[i]; }
+    }
+    Object.values(m).forEach((a) => { a.rate = a.sales ? 1 - a.profit / a.sales : null; });
+    return m;
   }
   function years(S) {
     const F = fin(S), ys = new Set([...Object.keys(F.pl || {}), ...Object.keys(F.ar || {}), ...Object.keys(F.exp || {})].map(Number));
@@ -108,7 +116,7 @@
     const { S, $, esc, fmt } = X, el = $('#view-fin');
     if (!S.E) return noData(X, el, '損益表');
     const SY = salesByYear(S.E), Y = years(S), P = Y.map((y) => pl(S, y, SY)).filter(Boolean);
-    const basis = S.ymMode === 'ord' ? '依單號月份' : '依實際出貨日期';
+    const basis = '依單號月份';
     const money = (v) => (v == null ? '—' : fmt.money(Math.round(v)));
     const cellV = (r, v, est, pctBase = r.rev) => `<td class="n${est ? ' est' : ''}">${money(v)}${v != null && pctBase ? `<small>${fmt.pct(v / pctBase)}</small>` : ''}</td>`;
     const rows = [];
@@ -137,7 +145,7 @@
           <li>營業成本 = 營業收入 × 成本率（每年用哪個成本率寫在下面「營業成本率」）。</li>
           <li>退貨成本 = 成本率 × 退貨 × 能再賣的比例 ${fmt.pct(P[0] ? P[0].resell : RESELL)}（退回的貨大約這麼多能再賣，推估）。</li>
           <li>年報 Excel 裡紅字的數字（例如還沒確定的薪資）照 Excel 標紅。</li></ul></div></div>
-      <div class="panel"><div class="panel-head"><h2>營業成本率、退貨、呆帳</h2></div><p class="hint">成本率可以用銷售資料算出來的（${esc(basis)}，每一筆出貨的成本加總 ÷ 銷貨金額），或自己打。呆帳損失只填「確定收不回來」的金額，會放進營業費用。</p>
+      <div class="panel"><div class="panel-head"><h2>營業成本率、退貨、呆帳</h2></div><p class="hint">成本率可以用銷售資料算出來的（${esc(basis)}，和應收帳款總表同一個基準；每一筆出貨的成本加總 ÷ 銷貨金額），或自己打。呆帳損失只填「確定收不回來」的金額，會放進營業費用。</p>
         <div class="toolbar"><label class="inline">退貨能再賣的比例 <input class="num-in" type="number" min="0" max="100" step="1" id="fnResell" value="${Math.round((P[0] ? P[0].resell : RESELL) * 100)}"> %</label><span class="muted">（推估；退貨成本 = 成本率 × 退貨 × 這個比例）</span></div>
         <div class="table-wrap tw-free"><table class="dt fin-t"><thead><tr><th>年</th><th class="n">年報 Excel</th><th class="n">銷售資料算的</th><th class="n">現在用</th><th>自己設定成本率（%）</th><th>呆帳損失</th></tr></thead><tbody>
         ${P.map((r) => `<tr><td>${r.y}</td><td class="n">${r.rateX == null ? '—' : fmt.pct(r.rateX)}</td><td class="n">${r.rateS == null ? '—' : fmt.pct(r.rateS)}${r.rateS != null ? ` <button class="btn sm" data-use="${r.y}">用這個</button>` : ''}</td><td class="n"><b>${r.rate == null ? '—' : fmt.pct(r.rate)}</b><small>${esc(r.rateSrc)}</small></td>
