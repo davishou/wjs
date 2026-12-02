@@ -1379,6 +1379,17 @@ async def demo_mode(b):
     ok(not (await pg.evaluate(f"window.__app.meta.crm.cards[{json.dumps(ccode)}]")).get('visits'), '拜訪紀錄可以刪除')
     await pg.click('#drawer header [data-close]'); await pg.wait_for_timeout(200)
     ok('王小明' in await pg.text_content('#cmTable'), '客戶列表顯示聯絡人')
+    # 匯入客戶資料表（最後一個工作表 ALL）
+    await pg.set_input_files('#cmFile', FX + '/cust_book.xlsx'); await pg.wait_for_selector('#dlg[open]')
+    dtxt = await pg.text_content('#dlg')
+    ok('ALL' in dtxt and '3' in dtxt and '高雄市三民區測試路12號' in dtxt and '07-2345678' in dtxt, '匯入客戶資料：讀最後一個工作表 ALL、地址電話自動拆開')
+    await pg.click('#dlgOk'); await pg.wait_for_timeout(500)
+    c1 = await pg.evaluate("window.__app.meta.crm.cards['ZT001']"); c2 = await pg.evaluate("window.__app.meta.crm.cards['ZT002']")
+    ok(c1['full'] == '測試商行有限公司' and c1['owner'] == '王大明' and c1['contact'] == '李小美' and c1['repCode'] == '21' and c1['phone'] == '07-2345678' and c1['addr'] == '高雄市三民區測試路12號'
+       and c2['phone'] == '(04)2312-3456' and c2['addr'] == '台中市西屯區假的路100號5樓' and await pg.evaluate(VAULT_CT) == before, f'匯入客戶資料：欄位對上（{c1}）；示範中不存進裝置')
+    await pg.uncheck('#cmAct'); await pg.fill('#cmQ', 'ZT00'); await pg.wait_for_timeout(500)
+    ok(await pg.locator('#cmTable tbody tr').count() == 3 and '沒有交易' in await pg.text_content('#cmTable'), '還沒有交易的客戶也列在客戶基本資料')
+    await pg.check('#cmAct'); await pg.fill('#cmQ', ''); await pg.wait_for_timeout(400)
     await nav(pg, 'data'); await pg.set_input_files('#fileXlsx', FX + '/plain.xlsx'); await pg.wait_for_timeout(400)
     ok('回到我的資料' in await pg.text_content('#toast') and await pg.evaluate(VAULT_CT) == before, '示範中匯入 Excel 會被擋下，請先回到自己的資料')
     for sel in ('#packExport', '#changePw'):

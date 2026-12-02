@@ -496,5 +496,26 @@
     return 'sales';
   }
 
-  root.Ingest = { ingestXlsx, ingestFiles, readClassification, detectKind, parseDate, readRecvBook, readBuyFiles, sniffBuy, isBuyHeader };
+  // 客戶基本資料（2026-12-02 使用者的 Excel）：最後一個工作表「ALL」，依欄位位置：
+  //   A 業務代碼、B 客戶代碼、C 客戶名、D 客戶全名、E 地址和電話、F 負責人、G 其他聯絡人。表頭列（B 欄不是代碼）自動略過。
+  async function readCustBook(src) {
+    const X = root.XlsxStream;
+    const zip = await X.openZip(src);
+    const sheets = (await X.listSheets(zip)).filter((s) => zip.entries[s.path]);
+    if (!sheets.length) return { rows: [], sheet: '' };
+    const sh = sheets.find((s) => String(s.name).trim().toUpperCase() === 'ALL') || sheets[sheets.length - 1];
+    const sst = X.parseSharedStrings(zip.entries['xl/sharedStrings.xml'] ? await zip.text('xl/sharedStrings.xml') : '');
+    const rows = []; let cur = [];
+    const txt = (v) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim());
+    await X.scanSheet(zip, sh.path, { maxCol: 7, stop: false,
+      onCell(col, kind, val) { cur[col] = kind === 1 ? sst[val] : val; },
+      onRowEnd() {
+        const [rep, code, name, full, addrTel, owner, other] = [0, 1, 2, 3, 4, 5, 6].map((i) => txt(cur[i])); cur = [];
+        if (!code || /代[碼號]|編號|客戶/.test(code)) return; // 空白列、表頭列
+        if (!name && !full && !addrTel && !owner && !other) return;
+        rows.push({ rep, code, name, full, addrTel, owner, other });
+      } });
+    return { rows, sheet: sh.name, sheets: sheets.length };
+  }
+  root.Ingest = { readCustBook, ingestXlsx, ingestFiles, readClassification, detectKind, parseDate, readRecvBook, readBuyFiles, sniffBuy, isBuyHeader };
 })(typeof self !== 'undefined' ? self : globalThis);

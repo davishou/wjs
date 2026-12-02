@@ -423,7 +423,31 @@
     if (!S._credit || S._credit.E !== S.E || S._credit.meta !== S.meta) S._credit = { E: S.E, meta: S.meta, map: new Map(Credit.compute(S.E, S.meta).list.map((x) => [x.code, x])) };
     return S._credit.map.get(String(code || '').trim()) || null;
   }
-  const crmCtx = () => ({ ...buyCtx(), go, toast, saveMetaLight, creditOf, custColor });
+  // 匯入客戶資料表 Excel（2026-12-02）：在背景讀檔，畫面這邊合進客戶資料卡、問過再存
+  async function importCust(file) {
+    if (!S.E) { toast('請先匯入銷售資料（或看示範資料）'); return; }
+    let pw = null;
+    if (await isCfbFile(file)) { const r = await askImportPasswords(file.name, true, false, ''); if (!r) return; pw = r.xlsPw; }
+    let d;
+    try { d = await runWorker({ type: 'custBook', file, password: pw }, []); } catch (err) { worker && worker.terminate(); worker = null; toast('讀取失敗：' + err.message, 6000); return; }
+    const res = d.cust;
+    if (!res.rows.length) { toast(`這個 Excel 的「${res.sheet || '最後一個工作表'}」裡找不到客戶（B 欄要是客戶代碼、C 欄客戶名）`, 7000); return; }
+    const C = (S.meta && S.meta.crm && S.meta.crm.cards) || {};
+    const m = Crm.mergeBook(C, res.rows);
+    const sold = new Set(S.E.ds.str.cust.dict.map((x) => String(x || '').trim()));
+    const noSale = res.rows.filter((r) => !sold.has(String(r.code).trim())).length;
+    const ex = res.rows.find((r) => r.addrTel) || res.rows[0], sp = Crm.splitAddrTel(ex.addrTel);
+    const v = await ask({ title: '匯入客戶資料', fields: [], submit: '匯入',
+      desc: `<p>「${esc(file.name)}」工作表「${esc(res.sheet)}」：<b>${nf0.format(res.rows.length)}</b> 位客戶。</p>
+        <p>其中 ${nf0.format(res.rows.length - noSale)} 位網站已有交易紀錄${noSale ? `、${nf0.format(noSale)} 位還沒有（一樣會列在客戶基本資料）` : ''}。${m.upd ? `${nf0.format(m.upd)} 位已經有資料卡：Excel 有的欄位會換成 Excel 的，你自己填的付款條件、備註、拜訪紀錄不會動。` : ''}</p>
+        <p class="hint">地址和電話會自動拆開，例如 ${esc(ex.code)}：地址「${esc(sp.addr || '—')}」、電話「${esc(sp.phone || '—')}」。拆錯的可以在資料卡裡改，原本那格也會留著對照。</p>
+        <p class="hint">只在這台電腦的瀏覽器裡處理，加密存起來，不會傳到任何地方。</p>` });
+    if (!v) return;
+    await saveMetaLight({ crm: { ...((S.meta && S.meta.crm) || {}), cards: m.cards, book: { at: Date.now(), n: res.rows.length } } });
+    toast(`已匯入 ${nf0.format(res.rows.length)} 位客戶的基本資料，已加密保存`);
+    if (S.view === 'crm') renderView();
+  }
+  const crmCtx = () => ({ ...buyCtx(), go, toast, saveMetaLight, creditOf, custColor, importCust });
   const invCtx = () => ({ ...buyCtx(), go, toast, inv: invData, saveInv, colorOf });
 
   const recvCtx = () => ({ S, E: S.E, $, $$, esc, fmt, nf0, ymLabel, Charts, table, go, downloadCsv, saveRecv, importRecv, custList, bkClick, bkCheck, bkPaint, custByCode: () => { custList(); return S.E ? S.E._custByCode : new Map(); } });

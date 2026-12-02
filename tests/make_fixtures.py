@@ -470,6 +470,20 @@ def make_dated_master(path):
     wb.save(path)
     print(f'{os.path.basename(path)}: 有實際日期欄的總表')
 
+def make_cust(fx):
+    # 假的客戶資料表：前面兩張別的工作表，最後一張「ALL」（A 業務、B 代碼、C 客戶名、D 全名、E 地址和電話、F 負責人、G 其他聯絡人）
+    wb = openpyxl.Workbook()
+    wb.active.title = '南區'; wb.active.append(['隨便', '的表'])
+    wb.create_sheet('北區').append(['x'])
+    ws = wb.create_sheet('ALL')
+    ws.append(['業務代碼', '客戶代碼', '客戶名', '客戶全名', '地址電話', '負責人', '其他聯絡人'])
+    ws.append([21, 'ZT001', '測試商行', '測試商行有限公司', '高雄市三民區測試路12號 07-2345678', '王大明', '李小美'])
+    ws.append([22, 'ZT002', '假的百貨', '假的百貨股份有限公司', '(04)2312-3456 台中市西屯區假的路100號5樓', '陳先生', ''])
+    ws.append([None, None, None, None, None, None, None])
+    ws.append([23, 'ZT003', '只有名字', '', '', '', ''])
+    wb.save(os.path.join(fx, 'cust_book.xlsx'))
+
+
 if __name__ == '__main__':
     os.makedirs(FX, exist_ok=True)
     p = lambda n: os.path.join(FX, n)
@@ -483,6 +497,7 @@ if __name__ == '__main__':
     make_buy(FX)
     make_dated_master(p('master_dated.xlsx'))
     make_recv(FX)
+    make_cust(FX)
     encrypt_agile(p('class.xlsx'), p('class_agile.xlsx'), AGILE_PW)
     encrypt_agile(p('month.xlsx'), p('month_agile.xlsx'), AGILE_PW)
     encrypt_agile(p('plain.xlsx'), p('agile.xlsx'), AGILE_PW)
