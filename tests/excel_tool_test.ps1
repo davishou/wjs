@@ -372,19 +372,19 @@ try {
   $wb.SaveAs($VM, 51)
   # 第一次：重複、內容不同、轉月單（單號 11505、實際日期 4 月）、新的單
   function WriteSrc($path, $head, $rows) { $w = $xl.Workbooks.Add(); $s = $w.Worksheets.Item(1); Put $s 1 (, $head); Put $s 2 $rows; $w.SaveAs($path, 51); $w.Close($false) }
-  $inc1 = @()
-  $inc1 += , @($vMaster[0] + @('1150410')); $inc1 += , @($vMaster[1] + @('1150410'))                     # 重複
-  $x = (VRow '1150400002' 1 '907-M' 6 100 600);  $inc1 += , @($x + @('1150412'))                         # 數量不同 → 改用新資料
-  $inc1 += , @($vMaster[3] + @('1150428'))                                                                  # 轉月單
-  $inc1 += , @($vMaster[4] + @('1150506'))
-  $x = (VRow '1150500003' 1 '9981-M' 6 72 432);  $inc1 += , @($x + @('1150505'))                         # 新的單
-  $INC1 = Join-Path $FX 'JMSINC.xlsx'; WriteSrc $INC1 $INCH $inc1
+  $rowsInc1 = @()
+  $rowsInc1 += , @($vMaster[0] + @('1150410')); $rowsInc1 += , @($vMaster[1] + @('1150410'))                     # 重複
+  $x = (VRow '1150400002' 1 '907-M' 6 100 600);  $rowsInc1 += , @($x + @('1150412'))                         # 數量不同 → 改用新資料
+  $rowsInc1 += , @($vMaster[3] + @('1150428'))                                                                  # 轉月單
+  $rowsInc1 += , @($vMaster[4] + @('1150506'))
+  $x = (VRow '1150500003' 1 '9981-M' 6 72 432);  $rowsInc1 += , @($x + @('1150505'))                         # 新的單
+  $INC1 = Join-Path $FX 'JMSINC.xlsx'; WriteSrc $INC1 $INCH $rowsInc1
   $IBK = Join-Path $FX 'JMSIBK.xlsx'; WriteSrc $IBK (@($INCH[0], 'SERIES') + $INCH[1..23]) @(, @(@('1150490001', '01') + (VRow '1150490001' 1 '907-L' 1 100 100)[1..22] + @('1150430')))
   # 第二次：只匯出 5 月（實際日期 1150501～1150531）。1150500001 實際日期在 4 月（轉月）→ 不能被當成作廢；1150500002 在期間內卻沒有 → 作廢
-  $inc2 = @()
-  $x = (VRow '1150500003' 1 '9981-M' 6 72 432);  $inc2 += , @($x + @('1150505'))
-  $x = (VRow '1150500004' 1 '378-L' 4 190 760);  $inc2 += , @($x + @('1150531'))
-  $INC2 = Join-Path $FX 'JMSINC_5月.xlsx'; WriteSrc $INC2 $INCH $inc2
+  $rowsInc2 = @()
+  $x = (VRow '1150500003' 1 '9981-M' 6 72 432);  $rowsInc2 += , @($x + @('1150505'))
+  $x = (VRow '1150500004' 1 '378-L' 4 190 760);  $rowsInc2 += , @($x + @('1150531'))
+  $INC2 = Join-Path $FX 'JMSINC_5月.xlsx'; WriteSrc $INC2 $INCH $rowsInc2
   $wb.Close($false)
 } finally { $xl.Quit(); [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($xl); $xl = $null; [GC]::Collect(); [GC]::WaitForPendingFinalizers() }
 function RunV($master, $out, $sal, $ret, $extra = @()) {
