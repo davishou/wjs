@@ -4,8 +4,13 @@
 # 一般使用：雙擊「更新總表.cmd」，依序選檔案即可。
 # 原始資料最後一欄的實際日期（DELIVDATE）會寫進總表「實際出貨日期」「實際退貨日期」欄（公式欄右邊），已經在總表的單也會補上。
 # 測試用（不跳視窗）：update-master.ps1 -NoUI -Master 總表.xlsx -Sales JMSSAL.dbf -Returns JMSSBK.dbf -Out 新總表.xlsx
+#
+# 加 -Vendor = 「更新廠商總表」（2026-12-02）：把 JMSINC（廠商進貨）／JMSIBK（退回廠商）併進「廠商進貨總表」。
+#   這時 -Sales 是 JMSINC、-Returns 是 JMSIBK；總表裡依表頭自己找工作表（第 1 列有「廠商代號」「廠商名」的那張），
+#   進貨和退回廠商可以在不同的檔案：總表裡找不到那一種的工作表就跳過。沒有業務員，所以不做業務員保留、業務交接、對照表、AR2。
 param(
   [string]$Master, [string]$Sales, [string]$Returns, [string]$Out,
+  [switch]$Vendor,
   [string]$MasterPassword,   # 只給自動測試用；平常由 Excel 自己跳出密碼視窗
   [switch]$NoUI, [switch]$NoRefresh,
   [switch]$RemoveMissing,   # 只給自動測試用：不跳視窗，直接刪除系統裡已經沒有的單
@@ -25,6 +30,21 @@ $KINDS = [ordered]@{
   returns = @{ Label = '退貨'; Sheet = '原始退貨表'; Key = '退貨單號'; NRaw = 21; Cust = 18; Name = 19; Sku = 5; Color = 6; Cat = 4; DateHead = '實際退貨日期'
     Head = @('DELIVNO', 'SERIES', 'DELIVORD', 'CODE', 'STYLE', 'COLO', 'UNIT_NM', 'TRAN_RATE', 'PRICE', 'OUTPRICE', 'OUTQTY', 'UNIT', 'SALEGET', 'RECEIVE', 'TOTBKPAY', 'PAY', 'HOLD', 'ID', 'SNAME', 'AMOUNT', 'EMPNO') }
 }
+
+if ($Vendor) {
+  # JMSINC／JMSIBK 依位置對應廠商總表 A 欄起（使用者的廠商進貨總表：A 進貨日期（單號）、B DELIVORD、C 商品類別 … U 廠商代號、V 廠商名、W 進貨總額，X 起是公式）。
+  # DBF 的英文欄名有幾個還沒確認，所以只檢查 Must 裡的幾欄；最後一欄 DELIVDATE 寫進公式欄右邊的「實際打單日期」
+  $KINDS = [ordered]@{
+    sales = @{ Label = '廠商進貨'; Src = 'JMSINC'; NRaw = 23; Rep = -1; DateHead = '實際打單日期'; DateAlt = @('實際打單日期', '打單日期', '實際進貨日期')
+      Head = @('DELIVNO', 'DELIVORD', 'CODE', 'STYLE', 'COLO', 'UNIT_NM', 'TRAN_RATE', 'PRICE', 'INPRICE', 'INQTY', 'UNIT', 'SALEGET', 'RECDATE', 'RECEIVE', 'TOTBKPAY', 'PAY', 'CNFLAG', 'NRCHKDATE', 'NRRANGE', 'ALLOW', 'ID', 'SNAME', 'AMOUNT')
+      Must = @('DELIVNO', 'DELIVORD', 'STYLE', 'SALEGET', 'ID', 'SNAME', 'AMOUNT') }
+    returns = @{ Label = '退回廠商'; Src = 'JMSIBK'; NRaw = 24; Rep = -1; DateHead = '實際打單日期'; DateAlt = @('實際打單日期', '打單日期', '實際退貨日期', '實際退回日期')
+      Head = @('DELIVNO', 'SERIES', 'DELIVORD', 'CODE', 'STYLE', 'COLO', 'UNIT_NM', 'TRAN_RATE', 'PRICE', 'INPRICE', 'INQTY', 'UNIT', 'SALEGET', 'RECDATE', 'RECEIVE', 'TOTBKPAY', 'PAY', 'CNFLAG', 'NRCHKDATE', 'NRRANGE', 'ALLOW', 'ID', 'SNAME', 'AMOUNT')
+      Must = @('DELIVNO', 'SERIES', 'DELIVORD', 'STYLE', 'SALEGET', 'ID', 'SNAME', 'AMOUNT') }
+  }
+}
+$TOOLNAME = if ($Vendor) { '廠商總表更新工具' } else { '總表更新工具' }
+$MASTERWORD = if ($Vendor) { '廠商總表' } else { '總表' }
 
 function Say([string]$m) { Write-Host ('[{0}] {1}' -f (Get-Date -Format 'HH:mm:ss'), $m) }
 function Rng($ws, $r1, $c1, $r2, $c2) { , $ws.Range($ws.Cells.Item($r1, $c1), $ws.Cells.Item($r2, $c2)) }   # 前面的逗號：不要讓 PowerShell 把範圍拆成一格一格
@@ -119,10 +139,15 @@ function Read-Source($xl, [string]$path, $kind) {
   try {
     $ws = $wb.Worksheets.Item(1); $n = $kind.NRaw
     $head = Get-Values (Rng $ws 1 1 1 $n)
+    $diff = New-Object 'System.Collections.Generic.List[string]'
     for ($c = 1; $c -le $n; $c++) {
       $h = (Txt $head[1, $c]).Trim().ToUpper()
-      if ($h -ne $kind.Head[$c - 1]) { throw "「$leaf」看起來不是$($kind.Label)資料：第 $c 欄應該是 $($kind.Head[$c - 1])，實際是「$h」。請確認選對檔案（進貨是 JMSSAL、退貨是 JMSSBK）。" }
+      if ($h -eq $kind.Head[$c - 1]) { continue }
+      if ($kind.Must -and $kind.Must -notcontains $kind.Head[$c - 1]) { $diff.Add("第 $c 欄 $($kind.Head[$c - 1]) → $h"); continue }   # 廠商的：不是必要的欄位名稱不同只提醒
+      $hint = if ($Vendor) { '進貨是 JMSINC、退回廠商是 JMSIBK' } else { '進貨是 JMSSAL、退貨是 JMSSBK' }
+      throw "「$leaf」看起來不是$($kind.Label)資料：第 $c 欄應該是 $($kind.Head[$c - 1])，實際是「$h」。請確認選對檔案（$hint）。"
     }
+    if ($diff.Count) { Say "  ※ $leaf 有幾欄的英文名稱和預想的不同（照位置對應，請核對新總表）：$([string]::Join('、', $diff))" }
     # 實際日期 DELIVDATE：通常是緊接著的下一欄（進貨 W、退貨 V）
     $dcol = 0
     $more = Get-Values (Rng $ws 1 ($n + 1) 1 ($n + 5))
@@ -165,7 +190,8 @@ function Get-FormulaCols($ws, $n) {
 # 總表裡的實際日期欄：已經有同名表頭就用它；沒有就加在公式欄右邊第一欄（例如進貨 AF、退貨 AC）。
 # 那一欄有任何內容就不加（避免蓋掉別的東西）；有主表格時一併把表格加寬，排序時日期才會跟著那一列移動。
 function Get-DateCol($ws, $kind, [int]$lastCol, $lo, [bool]$create) {
-  for ($c = 1; $c -le $lastCol + 10; $c++) { if ((Txt $ws.Cells.Item(1, $c).Value2).Trim() -eq $kind.DateHead) { return @{ Col = $c; Msg = '' } } }
+  $names = if ($kind.DateAlt) { $kind.DateAlt } else { @($kind.DateHead) }
+  for ($c = 1; $c -le $lastCol + 10; $c++) { if ($names -contains (Txt $ws.Cells.Item(1, $c).Value2).Trim()) { return @{ Col = $c; Msg = '' } } }
   if (-not $create) { return @{ Col = 0; Msg = '' } }
   $c = $lastCol + 1
   $letter = $ws.Cells.Item(1, $c).Address($false, $false) -replace '\d', ''
@@ -221,12 +247,27 @@ function Row-Array($rows, $ti, $n) {
 }
 function Sorted-Sigs($rows, $n) { $s = New-Object string[] $rows.Count; for ($i = 0; $i -lt $rows.Count; $i++) { $s[$i] = SigRow $rows[$i] $n }; [Array]::Sort($s, [StringComparer]::Ordinal); [string]::Join("`n", $s) }
 
-function Merge-Kind($wb, $kind, $src) {
-  $ws = $null; foreach ($s in $wb.Worksheets) { if ($s.Name -eq $kind.Sheet) { $ws = $s } }
-  if (-not $ws) { throw "總表裡找不到「$($kind.Sheet)」工作表，請確認選的是總表。" }
-  if ((Txt $ws.Cells.Item(1, 1).Value2).Trim() -ne $kind.Key) { throw "「$($kind.Sheet)」的 A1 不是「$($kind.Key)」，請確認選的是總表。" }
+# 廠商總表：第 1 列「廠商代號」「廠商名」剛好在原始資料倒數第 3、第 2 欄的那張工作表（進貨 U、V；退回廠商多一欄 SERIES，是 V、W）
+function Find-VendorSheet($wb, $kind) {
   $n = $kind.NRaw
-  $rep = $n - 1   # 業務員是原始資料的最後一欄（進貨 V、退貨 U）
+  foreach ($s in $wb.Worksheets) {
+    if ((Txt $s.Cells.Item(1, $n - 2).Value2).Trim() -eq '廠商代號' -and (Txt $s.Cells.Item(1, $n - 1).Value2).Trim() -match '^廠商名') { return $s }
+  }
+  return $null
+}
+
+function Merge-Kind($wb, $kind, $src) {
+  if ($Vendor) {
+    $ws = Find-VendorSheet $wb $kind
+    if (-not $ws) { throw "廠商總表裡找不到$($kind.Label)的工作表（第 1 列要有「廠商代號」「廠商名」）。" }
+    $kind.Sheet = $ws.Name
+  } else {
+    $ws = $null; foreach ($s in $wb.Worksheets) { if ($s.Name -eq $kind.Sheet) { $ws = $s } }
+    if (-not $ws) { throw "總表裡找不到「$($kind.Sheet)」工作表，請確認選的是總表。" }
+    if ((Txt $ws.Cells.Item(1, 1).Value2).Trim() -ne $kind.Key) { throw "「$($kind.Sheet)」的 A1 不是「$($kind.Key)」，請確認選的是總表。" }
+  }
+  $n = $kind.NRaw
+  $rep = if ($null -ne $kind.Rep) { [int]$kind.Rep } else { $n - 1 }   # 業務員是原始資料的最後一欄（進貨 V、退貨 U）；廠商的沒有業務員（-1）
   $oi = [Array]::IndexOf($kind.Head, 'DELIVORD')   # 第幾項（進貨 B 欄、退貨 C 欄）
   $last = Last-Row $ws 1
   if ($last -lt 2) { throw "「$($kind.Sheet)」裡沒有資料，請確認選的是總表。" }
@@ -333,7 +374,8 @@ function Merge-Kind($wb, $kind, $src) {
     # 業務員一律保留總表原本的（系統事後改了業務員，總表仍記當初實際負責的人）：
     #   依第幾項（DELIVORD）找到總表原本那一列的業務員；系統多出來的列，用這張單原本的業務員；總表原本是空白才用系統的
     $orig = @{}; $first = $null
-    foreach ($x in $ex) {
+    if ($rep -lt 0) { $ex2 = @() } else { $ex2 = $ex }   # 沒有業務員：不用找原本的業務員
+    foreach ($x in $ex2) {
       if ((Norm $x[$rep]) -eq '') { continue }
       if ($null -eq $first) { $first = $x[$rep] }
       if ($oi -ge 0) { $o = Norm $x[$oi]; if (-not $orig.ContainsKey($o)) { $orig[$o] = $x[$rep] } }
@@ -343,6 +385,7 @@ function Merge-Kind($wb, $kind, $src) {
     for ($i = 0; $i -lt $rows.Count; $i++) {
       $x = $rows[$i].Clone()
       $o = if ($oi -ge 0) { Norm $x[$oi] } else { '' }
+      if ($rep -lt 0) { $merged.Add($x); continue }
       $keep = if ($orig.ContainsKey($o)) { $orig[$o] } elseif ($ex.Count -eq $rows.Count -and (Norm $ex[$i][$rep]) -ne '') { $ex[$i][$rep] } else { $first }
       if ($null -ne $keep) {
         $kNorm = Norm $keep; $sNorm = Norm $x[$rep]
@@ -521,7 +564,7 @@ function Merge-Kind($wb, $kind, $src) {
       $ym = Ym $k; if ($months[$t].ContainsKey($ym)) { $months[$t][$ym]++ } else { $months[$t][$ym] = 1 }
       if ($ym -ne $lastYm[$t] -and $samples[$t].Count -lt 12) { $samples[$t].Add("$k（第 $($i + 1) 列）"); $lastYm[$t] = $ym }
     }
-    $why = @('這次的 JMSSAL／JMSSBK 裡找不到這張單（可能是原始資料沒有涵蓋那段期間，或單已作廢／單號不同）', '原始資料有這張單，但 DELIVDATE 本身是空的')
+    $why = @("這次的 $($SRCN -join '／') 裡找不到這張單（可能是原始資料沒有涵蓋那段期間，或單已作廢／單號不同）", '原始資料有這張單，但 DELIVDATE 本身是空的')
     for ($t = 0; $t -lt 2; $t++) {
       if (-not $cnt[$t]) { continue }
       $ms = @(); foreach ($e in $months[$t].GetEnumerator()) { $ms += ('{0}：{1} 筆' -f $(if ($e.Key) { '{0}/{1:00}' -f [math]::Floor($e.Key / 100), ($e.Key % 100) } else { '看不出月份' }), $e.Value) }
@@ -670,14 +713,15 @@ function Show-Msg($owner, [string]$text, [string]$icon = 'Information', [string]
 }
 
 # ---------- 自動找檔案：記住上次的資料夾，挑出最新的總表、JMSSAL、JMSSBK ----------
-$SETTINGS = Join-Path $env:LOCALAPPDATA '總表更新工具\settings.json'   # 只記資料夾位置，不記任何資料
+$SETTINGS = Join-Path $env:LOCALAPPDATA "$TOOLNAME\settings.json"   # 只記資料夾位置，不記任何資料（廠商總表另外記）
 function Load-Folder { try { $f = (Get-Content -LiteralPath $SETTINGS -Raw -Encoding UTF8 | ConvertFrom-Json).Folder; if ($f -and (Test-Path -LiteralPath $f)) { $f } } catch {} }
 function Save-Folder([string]$f) { try { New-Item -ItemType Directory -Force (Split-Path $SETTINGS) | Out-Null; (@{ Folder = $f } | ConvertTo-Json) | Set-Content -LiteralPath $SETTINGS -Encoding UTF8 } catch {} }
 # 最新的總表：檔名日期最新的優先；同一天的，檔名剛好是「總表_日期」的優先（不要挑到 cd、測試版這類副本）；再比修改時間
 function Find-Master([string]$dir) {
-  Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -match '總表' -and $_.Extension -match '^\.xls[xm]$' -and $_.Name -notlike '~$*' } |
+  # 廠商總表檔名要有「廠商」；客戶的總表不能有「廠商」（兩種放在同一個資料夾也不會挑錯）
+  Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -match '總表' -and ($_.Name -match '廠商') -eq [bool]$Vendor -and $_.Extension -match '^\.xls[xm]$' -and $_.Name -notlike '~$*' } |
     Sort-Object @{ e = { if ($_.BaseName -match '\d{4}-\d{2}-\d{2}') { $matches[0] } else { '' } }; Descending = $true },
-                @{ e = { $_.BaseName -match '總表_\d{4}-\d{2}-\d{2}$' }; Descending = $true },
+                @{ e = { $_.BaseName -match '總表[_ ]\d{4}-\d{2}-\d{2}$' }; Descending = $true },
                 @{ e = 'LastWriteTime'; Descending = $true } | Select-Object -First 1
 }
 # 最新的 JMSSAL／JMSSBK（.DBF 或另存的 Excel，挑修改時間最新的）
@@ -688,14 +732,14 @@ function Find-Source([string]$dir, [string]$name) {
 # 確認視窗：列出要用的三個檔案，可以更換或不使用。$shot：測試用，存成圖片後自動關閉
 function Confirm-Files($state, [string]$shot) {
   $f = New-Object System.Windows.Forms.Form
-  $f.Text = '總表更新工具'; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true
+  $f.Text = $TOOLNAME; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true
   $f.Font = New-Object System.Drawing.Font('Microsoft JhengHei UI', 10)
   $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
   $f.ClientSize = New-Object System.Drawing.Size(740, 330)
   $head = New-Object System.Windows.Forms.Label; $head.SetBounds(18, 14, 705, 48)
   $f.Controls.Add($head)
   $vals = @{}
-  $rows = @(@('master', '總表'), @('sales', '進貨 JMSSAL'), @('returns', '退貨 JMSSBK'))
+  $rows = if ($Vendor) { @(@('master', '廠商總表'), @('sales', '進貨 JMSINC'), @('returns', '退回 JMSIBK')) } else { @(@('master', '總表'), @('sales', '進貨 JMSSAL'), @('returns', '退貨 JMSSBK')) }
   $y = 74
   foreach ($r in $rows) {
     $k = $r[0]
@@ -714,9 +758,9 @@ function Confirm-Files($state, [string]$shot) {
     $mt = if ($state.master) { (Get-Item -LiteralPath $state.master).LastWriteTime } else { $null }
     foreach ($k in 'master', 'sales', 'returns') {
       $p = $state[$k]
-      if (-not $p) { $vals[$k].Text = $(if ($k -eq 'master') { '（沒有找到，請按「更換」選擇總表）' } else { '（這次不使用）' }); $vals[$k].ForeColor = [System.Drawing.Color]::Gray; continue }
+      if (-not $p) { $vals[$k].Text = $(if ($k -eq 'master') { "（沒有找到，請按「更換」選擇$MASTERWORD）" } else { '（這次不使用）' }); $vals[$k].ForeColor = [System.Drawing.Color]::Gray; continue }
       $fi = Get-Item -LiteralPath $p
-      $note = if ($k -ne 'master' -and $mt -and $fi.LastWriteTime -lt $mt) { '　※ 比總表還舊，可能已經加過了（加過的會自動跳過）' } else { '' }
+      $note = if ($k -ne 'master' -and $mt -and $fi.LastWriteTime -lt $mt) { "　※ 比$MASTERWORD還舊，可能已經加過了（加過的會自動跳過）" } else { '' }
       $vals[$k].Text = "$($fi.Name)`n修改時間 $($fi.LastWriteTime.ToString('yyyy/MM/dd HH:mm'))$note"
       $vals[$k].ForeColor = $(if ($note) { [System.Drawing.Color]::DarkOrange } else { [System.Drawing.SystemColors]::ControlText })
     }
@@ -727,7 +771,7 @@ function Confirm-Files($state, [string]$shot) {
     if ($c -isnot [System.Windows.Forms.Button] -or -not $c.Tag) { continue }
     $k = [string]$c.Tag
     if ($c.Text -eq '不使用') { $c.Add_Click({ $state[$k] = $null; & $refresh }.GetNewClosure()); continue }
-    $filter = if ($k -eq 'master') { 'Excel 檔案|*.xlsx;*.xlsm' } else { '進貨／退貨資料|*.dbf;*.xlsx;*.xls|所有檔案|*.*' }
+    $filter = if ($k -eq 'master') { 'Excel 檔案|*.xlsx;*.xlsm' } else { '原始資料|*.dbf;*.xlsx;*.xls|所有檔案|*.*' }
     $c.Add_Click({
         $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = $filter; $d.InitialDirectory = $state.Dir
         if ($d.ShowDialog($f) -eq 'OK') { $state[$k] = $d.FileName; if ($k -eq 'master') { $state.Dir = Split-Path $d.FileName } ; & $refresh }
@@ -744,6 +788,15 @@ function Confirm-Files($state, [string]$shot) {
 $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
 $xl = $null; $wb = $null; $exit = 0
 try {
+  if ($Vendor) {
+  Write-Host '================ 廠商總表更新工具 ================'
+  Write-Host '把 JMSINC（廠商進貨）、JMSIBK（退回廠商）的新資料接到廠商總表下方：'
+  Write-Host '・整張單號的每一列、每一格都一樣 → 視為重複，跳過；單號已經有、但內容不一樣 → 改用新資料'
+  Write-Host '・公式自動往下補；最後一欄的實際日期（DELIVDATE）寫進「實際打單日期」欄'
+  Write-Host '・進貨和退回廠商放在不同檔案也可以：廠商總表裡沒有的那一種會自動跳過'
+  Write-Host '・原本的廠商總表不會被修改，最後會另存成新檔'
+  Write-Host ''
+  } else {
   Write-Host '================ 總表更新工具 ================'
   Write-Host '把 JMSSAL（進貨）、JMSSBK（退貨）的新資料接到總表下方：'
   Write-Host '・整張單號的每一列、每一格都一樣 → 視為重複，跳過'
@@ -753,9 +806,11 @@ try {
   Write-Host '・最後一欄的實際日期（DELIVDATE）寫進「實際出貨日期」「實際退貨日期」欄；總表裡已經有的單也會補上日期'
   Write-Host '・原本的總表不會被修改，最後會另存成新檔'
   Write-Host ''
+  }
+  $SRCN = if ($Vendor) { @('JMSINC', 'JMSIBK') } else { @('JMSSAL', 'JMSSBK') }
   if ($FindIn) {
     # 測試用：只列出會自動選到的檔案（加 -SmokeShot 會把確認視窗存成圖片）
-    $state = @{ Dir = $FindIn; master = (Find-Master $FindIn).FullName; sales = (Find-Source $FindIn 'JMSSAL').FullName; returns = (Find-Source $FindIn 'JMSSBK').FullName }
+    $state = @{ Dir = $FindIn; master = (Find-Master $FindIn).FullName; sales = (Find-Source $FindIn $SRCN[0]).FullName; returns = (Find-Source $FindIn $SRCN[1]).FullName }
     Write-Output ('FOUND master=' + (Split-Path -Leaf "$($state.master)") + ' sales=' + (Split-Path -Leaf "$($state.sales)") + ' returns=' + (Split-Path -Leaf "$($state.returns)"))
     if ($SmokeShot) { [void](Confirm-Files $state $SmokeShot) }
     return
@@ -764,11 +819,11 @@ try {
     # 第一次用：選一次總表，之後記住它所在的資料夾
     $dir = Load-Folder; $first = $null
     if (-not $dir) {
-      $first = Pick-Open $owner '選擇總表 Excel（之後會記住這個資料夾，自動找最新的檔案）' 'Excel 檔案|*.xlsx;*.xlsm' ([Environment]::GetFolderPath('Desktop'))
-      if (-not $first) { Say '沒有選總表，結束。'; return }
+      $first = Pick-Open $owner "選擇$MASTERWORD Excel（之後會記住這個資料夾，自動找最新的檔案）" 'Excel 檔案|*.xlsx;*.xlsm' ([Environment]::GetFolderPath('Desktop'))
+      if (-not $first) { Say "沒有選$MASTERWORD，結束。"; return }
       $dir = Split-Path $first
     }
-    $state = @{ Dir = $dir; master = $(if ($first) { $first } else { (Find-Master $dir).FullName }); sales = (Find-Source $dir 'JMSSAL').FullName; returns = (Find-Source $dir 'JMSSBK').FullName }
+    $state = @{ Dir = $dir; master = $(if ($first) { $first } else { (Find-Master $dir).FullName }); sales = (Find-Source $dir $SRCN[0]).FullName; returns = (Find-Source $dir $SRCN[1]).FullName }
     if (-not (Confirm-Files $state)) { Say '取消，結束。'; return }
     $Master = $state.master; $Sales = $state.sales; $Returns = $state.returns
     Save-Folder (Split-Path $Master)
@@ -776,7 +831,7 @@ try {
   if (-not $Sales -and -not $Returns) { Say '沒有選任何新資料，結束。'; return }
   foreach ($p in @($Master, $Sales, $Returns)) { if ($p -and -not (Test-Path -LiteralPath $p)) { throw "找不到檔案：$p" } }
   $Master = (Resolve-Path -LiteralPath $Master).Path
-  Say "總表：$Master"
+  Say "$($MASTERWORD)：$Master"
 
   $xl = New-Object -ComObject Excel.Application
   $xl.DisplayAlerts = $false; $xl.AskToUpdateLinks = $false
@@ -785,10 +840,10 @@ try {
   if ($Sales) { $src.sales = Read-Source $xl (Resolve-Path -LiteralPath $Sales).Path $KINDS.sales }
   if ($Returns) { $src.returns = Read-Source $xl (Resolve-Path -LiteralPath $Returns).Path $KINDS.returns }
 
-  $ho = Load-Handover (Split-Path $Master)
+  $ho = if ($Vendor) { @{ Exists = $false; List = @(); Bad = @() } } else { Load-Handover (Split-Path $Master) }
   $HANDOVER = $ho.List
   if ($ho.Exists) { Say "業務交接表：$($HANDOVER.Count) 筆（$($ho.Path)）$(if ($ho.Bad.Count) { "；第 $([string]::Join('、', $ho.Bad)) 行看不懂，已略過" })" }
-  Say '開啟總表（檔案很大時要等 1～2 分鐘）…'
+  Say "開啟$MASTERWORD（檔案很大時要等 1～2 分鐘）…"
   try {
     $wb = if ($MasterPassword) { $xl.Workbooks.Open($Master, 0, $true, [Type]::Missing, $MasterPassword) } else { $xl.Workbooks.Open($Master, 0, $true) }
   } catch { throw "總表沒有打開（密碼不對或按了取消？）：$($_.Exception.Message)" }
@@ -797,10 +852,19 @@ try {
   $xl.Calculation = $xlManual; $xl.ScreenUpdating = $false; $xl.EnableEvents = $false
 
   $results = New-Object 'System.Collections.Generic.List[object]'
-  foreach ($k in $src.Keys) { $results.Add((Merge-Kind $wb $KINDS[$k] $src[$k])) }
+  $extra = New-Object 'System.Collections.Generic.List[string]'
+  $srcPath = @{ sales = $Sales; returns = $Returns }
+  foreach ($k in $src.Keys) {
+    # 廠商的：進貨和退回廠商可以在不同的檔案，這份總表裡沒有那一種的工作表就跳過
+    if ($Vendor -and -not (Find-VendorSheet $wb $KINDS[$k])) {
+      $x = "這份廠商總表裡沒有$($KINDS[$k].Label)的工作表（第 1 列有「廠商代號」「廠商名」），$(Split-Path $srcPath[$k] -Leaf) 這次沒有用到。"
+      Say $x; $extra.Add($x); continue
+    }
+    $results.Add((Merge-Kind $wb $KINDS[$k] $src[$k]))
+  }
+  if ($Vendor -and -not $results.Count) { throw "這份廠商總表裡找不到進貨或退回廠商的工作表（第 1 列要有「廠商代號」「廠商名」）。請確認選對檔案。" }
   $wsSales = $null; foreach ($s in $wb.Worksheets) { if ($s.Name -eq '原始進貨表') { $wsSales = $s } }
 
-  $extra = New-Object 'System.Collections.Generic.List[string]'
   $totalChanged = 0
   foreach ($res in $results) { $totalChanged += $res.Changed.Count; if ($res.Trim) { $extra.Add($res.Trim) } }
   # 先算好有改動的公式欄，UNIQUE 清單才會是最新的
@@ -809,6 +873,7 @@ try {
     $c1 = $res.FCols[0].Col; $c2 = $res.FCols[$res.FCols.Count - 1].Col
     [void](Rng $res.Ws 2 $c1 $res.NewLast $c2).Calculate()
   }
+  if (-not $Vendor) {
   Say '補上 AL～AP、AU～AX、BN～BR 等公式…'
   foreach ($x in (Extend-SpillFormulas $wsSales)) { $extra.Add($x) }
   Say '更新 BB～BJ 對照表…'
@@ -823,6 +888,7 @@ try {
       $extra.Add("AR2：$(Txt $old) → $newYm（資料到 $ymMax，填下一個月）")
     } else { $extra.Add("AR2 目前是「$(Txt $old)」，看起來不是年月，沒有自動修改，請自己確認。") }
   }
+  }
 
   Say '重新計算公式（資料多時要等幾分鐘）…'
   $xl.Calculate()
@@ -835,15 +901,16 @@ try {
 
   # ---------- 報告 ----------
   $L = New-Object 'System.Collections.Generic.List[string]'
-  $L.Add("總表更新報告　$(Get-Date -Format 'yyyy-MM-dd HH:mm')"); $L.Add("總表：$Master")
+  $L.Add("$($MASTERWORD)更新報告　$(Get-Date -Format 'yyyy-MM-dd HH:mm')"); $L.Add("$($MASTERWORD)：$Master")
   foreach ($res in $results) {
     $k = $res.Kind
-    $L.Add(''); $L.Add("【$($k.Label)】$(Split-Path ($(if ($k.Label -eq '進貨') { $Sales } else { $Returns })) -Leaf)")
+    $kk = if ($k.Label -in '進貨', '廠商進貨') { 'sales' } else { 'returns' }
+    $L.Add(''); $L.Add("【$($k.Label)】$(Split-Path $srcPath[$kk] -Leaf)$(if ($Vendor) { "　→ 工作表「$($k.Sheet)」" })")
     $L.Add("  原本 $($res.Before) 筆 → 現在 $($res.After) 筆")
-    $L.Add('  （「不同的欄位」是同一張單依第幾項 DELIVORD 對齊後比較的結果；退貨總金額／出貨總額在系統只記在第一列，其他列是 0，和空白一樣）')
+    $L.Add($(if ($Vendor) { '  （「不同的欄位」是同一張單依第幾項 DELIVORD 對齊後比較的結果；進貨總額在系統只記在第一列，其他列是 0，和空白一樣）' } else { '  （「不同的欄位」是同一張單依第幾項 DELIVORD 對齊後比較的結果；退貨總金額／出貨總額在系統只記在第一列，其他列是 0，和空白一樣）' }))
     $L.Add("  新增 $($res.AddOrders) 張單、$($res.AddRows) 筆")
     $L.Add("  重複跳過 $($res.Dup) 張單、$($res.DupRows) 筆")
-    $L.Add("  只有業務員不同、保留總表原本的：$($res.KeptRep) 張單")
+    if (-not $Vendor) { $L.Add("  只有業務員不同、保留總表原本的：$($res.KeptRep) 張單") }
     if ($res.RepChg.Count) {
       $nChg = 0; foreach ($v in $res.RepChg.Values) { $nChg += $v }
       $L.Add("  系統裡業務員被改過、總表保留原本業務員的：$nChg 張單（原本 → 系統現在）")
@@ -858,7 +925,7 @@ try {
       $L.Add("  依業務交接表改成新業務員的：$nH 張單（交接日之前的單仍保留原本的業務員）")
       foreach ($e in $res.RepHand.GetEnumerator()) { $L.Add("    業務員 $($e.Key)：$($e.Value) 張單") }
     }
-    $L.Add("  內容不一樣、改用新資料（業務員保留原本的）：$($res.Replace.Count) 張單")
+    $L.Add("  內容不一樣、改用新資料$(if (-not $Vendor) { '（業務員保留原本的）' })：$($res.Replace.Count) 張單")
     foreach ($rp in $res.Replace) {
       $why = if ($rp.Cols.Count) { '不同的欄位：' + [string]::Join('、', $rp.Cols) } else { "筆數不同：總表 $($rp.ExCount) 筆 → 新資料 $($rp.New.Count) 筆" }
       $L.Add("    單號 $($rp.Key)：$why")
@@ -875,7 +942,7 @@ try {
       if ($res.DateBlank) {
         $L.Add('    沒有日期的原因：')
         foreach ($x in $res.DateWhy) { $L.Add('    ・' + $x.TrimStart()) }
-        $L.Add('    （找不到的單：把含有那些月份的 JMSSAL／JMSSBK 放進資料夾再跑一次就會補上；重複的單會跳過，只補日期。網站遇到沒有日期的單，會改用單號判斷月份）')
+        $L.Add("    （找不到的單：把含有那些月份的 $($SRCN -join '／') 放進資料夾再跑一次就會補上；重複的單會跳過，只補日期。網站遇到沒有日期的單，會改用單號判斷月份）")
       }
     }
   }
@@ -896,7 +963,7 @@ try {
   if (-not $NoUI) {
     $nAdd = 0; $nRep = 0; $nDate = 0; $nDel = 0; foreach ($res in $results) { $nAdd += $res.AddRows; $nRep += $res.Replace.Count; $nDate += $res.DateFill; $nDel += $res.Removed }
     if ($totalChanged) {
-      $msg = "新增 $nAdd 筆。" + $(if ($nDel) { "`n刪除系統裡已經沒有的單 $nDel 筆。" } else { '' }) + $(if ($nRep) { "`n有 $nRep 張單號內容不一樣，已改用新資料（業務員保留原本的），詳細寫在報告裡。" } else { '' }) + $(if ($nDate) { "`n總表原有的單補上 $nDate 筆實際日期。" } else { '' }) + "`n`n接下來請選擇要存成的新檔名（原本的總表不會被改動）。"
+      $msg = "新增 $nAdd 筆。" + $(if ($nDel) { "`n刪除系統裡已經沒有的單 $nDel 筆。" } else { '' }) + $(if ($nRep) { "`n有 $nRep 張單號內容不一樣，已改用新資料$(if (-not $Vendor) { '（業務員保留原本的）' })，詳細寫在報告裡。" } else { '' }) + $(if ($nDate) { "`n$MASTERWORD原有的單補上 $nDate 筆實際日期。" } else { '' }) + "`n`n接下來請選擇要存成的新檔名（原本的$MASTERWORD不會被改動）。"
       Show-Msg $owner $msg | Out-Null
     } elseif ($nDate) {
       if ((Show-Msg $owner "沒有新的單，但總表原有的單補上了 $nDate 筆實際出貨／退貨日期。`n`n要另存成新檔嗎？" 'Question' 'YesNo') -ne 'Yes') { Say '沒有存檔（原本的總表沒有改動）。'; return }
@@ -907,11 +974,17 @@ try {
       Say '沒有存檔（原本的總表沒有改動）。'; return
     }
     $d = New-Object System.Windows.Forms.SaveFileDialog
-    $d.Title = '另存新的總表'; $d.Filter = 'Excel 檔案|*' + [IO.Path]::GetExtension($Master)
+    $d.Title = "另存新的$MASTERWORD"; $d.Filter = 'Excel 檔案|*' + [IO.Path]::GetExtension($Master)
     $d.InitialDirectory = Split-Path $Master
     $ext = [IO.Path]::GetExtension($Master)
     # 預設檔名：00_總表_今天日期；同一天跑第二次時（和原本的總表同名）自動加 _2、_3…
-    $base = "00_總表_$(Get-Date -Format 'yyyy-MM-dd')"; $name = $base + $ext; $i = 2
+    $base = "00_總表_$(Get-Date -Format 'yyyy-MM-dd')"
+    if ($Vendor) {   # 廠商總表：沿用原本的檔名，只把日期換成今天（例如「廠商進貨總表 2026-08-31」→「廠商進貨總表 2026-12-02」）
+      $bn = [IO.Path]::GetFileNameWithoutExtension($Master)
+      $base = if ($bn -match '\d{4}-\d{2}-\d{2}') { $bn -replace '\d{4}-\d{2}-\d{2}', (Get-Date -Format 'yyyy-MM-dd') } else { "$bn $(Get-Date -Format 'yyyy-MM-dd')" }
+      $base = $base -replace '_\d+$', ''
+    }
+    $name = $base + $ext; $i = 2
     while ((Join-Path (Split-Path $Master) $name) -ieq $Master -or (Test-Path -LiteralPath (Join-Path (Split-Path $Master) $name))) { $name = "${base}_$i$ext"; $i++ }
     $d.FileName = $name
     $fmt = if ($ext -match '\.xlsm$') { 52 } else { 51 }
@@ -943,10 +1016,10 @@ try {
     $xl.ScreenUpdating = $true; $xl.EnableEvents = $true
     $wb.SaveAs($Out, $fmt)
   }
-  $rep = Join-Path (Split-Path $Out) ("更新報告_$(Get-Date -Format 'yyyyMMdd_HHmm').txt")
+  $rep = Join-Path (Split-Path $Out) ("$(if ($Vendor) { '廠商' })更新報告_$(Get-Date -Format 'yyyyMMdd_HHmm').txt")
   [IO.File]::WriteAllLines($rep, $L, (New-Object Text.UTF8Encoding($true)))
   Say "完成！報告：$rep"
-  if (-not $NoUI) { Show-Msg $owner "完成！`n`n新的總表：$Out`n報告：$rep" | Out-Null }
+  if (-not $NoUI) { Show-Msg $owner "完成！`n`n新的$($MASTERWORD)：$Out`n報告：$rep" | Out-Null }
 } catch {
   $exit = 1
   Say ('發生錯誤：' + $_.Exception.Message)

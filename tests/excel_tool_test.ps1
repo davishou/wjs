@@ -345,4 +345,75 @@ Remove-Item -LiteralPath (Join-Path $FD '00_總表_2026-10-22.xlsx')
 $r = FindOut $null
 ok ($r -match 'master=00_總表_2026-08-31\.xlsx ') "同一天的總表，挑「總表_日期」那份、不挑 cd 副本：$r"
 
+
+# ================= 更新廠商總表（-Vendor）：JMSINC → 廠商進貨總表 =================
+# 假的廠商總表：工作表名稱故意不叫「原始進貨表」（工具要自己依表頭找）；A～W 原始資料、X～Z 公式；沒有退回廠商的工作表
+function VRow($ord, $l, $sku, $qty, $cost, $tot) {
+  # 進貨日期(單號) DELIVORD 商品類別 商品代號 顏色代號 單位 TRAN_RATE 單價 成本 數量 單位(數字) 品項總額 RECDATE RECEIVE TOTBKPAY PAY CNFLAG NRCHKDATE NRRANGE ALLOW 廠商代號 廠商名 進貨總額
+  , @($ord, ('{0:00}' -f $l), '25', $sku, '08', '打', 12.0, 0.0, [double]$cost, [double]$qty, 2.0, [double]($cost * $qty), $null, 0.0, 0.0, $false, $null, $null, 0.0, 0.0, '2501', '測試工廠', [double]$tot)
+}
+$vMaster = @((VRow '1150400001' 1 '991-M' 10 576 11520), (VRow '1150400001' 2 '991-L' 10 576 0), (VRow '1150400002' 1 '907-M' 5 100 500), (VRow '1150500001' 1 '379-M' 3 190 570), (VRow '1150500002' 1 '9420-L' 2 100 200))
+$VH = @('進貨日期', 'DELIVORD', '商品類別', '商品代號', '顏色代號', '單位', 'TRAN_RATE', '單價', '成本', '數量', '單位(數字)', '品項總額', 'RECDATE', 'RECEIVE', 'TOTBKPAY', 'PAY', 'CNFLAG', 'NRCHKDATE', 'NRRANGE', 'ALLOW', '廠商代號', '廠商名', '進貨總額', '代號+廠商', '賣出數', '訂單年月')
+$INCH = @('DELIVNO', 'DELIVORD', 'CODE', 'STYLE', 'COLO', 'UNIT_NM', 'TRAN_RATE', 'PRICE', 'INPRICE', 'INQTY', 'UNIT', 'SALEGET', 'RECDATE', 'RECEIVE', 'TOTBKPAY', 'PAY', 'CNFLAG', 'NRCHKDATE', 'NRRANGE', 'ALLOW', 'ID', 'SNAME', 'AMOUNT', 'DELIVDATE')
+$VM = Join-Path $FX '廠商進貨總表 2026-08-31.xlsx'
+$xl = New-Object -ComObject Excel.Application; $xl.DisplayAlerts = $false
+try {
+  $wb = $xl.Workbooks.Add(); $ws = $wb.Worksheets.Item(1); $ws.Name = '進貨資料'
+  Put $ws 1 (, $VH); Put $ws 2 $vMaster
+  $ws.Range('X2:X6').Formula = '=U2&V2'; $ws.Range('Y2:Y6').Formula = '=J2*12'; $ws.Range('Z2:Z6').Formula = '=LEFT(A2,5)'
+  [void]$ws.ListObjects.Add(1, $ws.Range('A1:Z6'), $null, 1); $ws.ListObjects.Item(1).Name = '表格1'
+  $wb.SaveAs($VM, 51)
+  # 第一次：重複、內容不同、轉月單（單號 11505、實際日期 4 月）、新的單
+  function WriteSrc($path, $head, $rows) { $w = $xl.Workbooks.Add(); $s = $w.Worksheets.Item(1); Put $s 1 (, $head); Put $s 2 $rows; $w.SaveAs($path, 51); $w.Close($false) }
+  $inc1 = @()
+  $inc1 += , @($vMaster[0] + @('1150410')); $inc1 += , @($vMaster[1] + @('1150410'))                     # 重複
+  $x = (VRow '1150400002' 1 '907-M' 6 100 600);  $inc1 += , @($x + @('1150412'))                         # 數量不同 → 改用新資料
+  $inc1 += , @($vMaster[3] + @('1150428'))                                                                  # 轉月單
+  $inc1 += , @($vMaster[4] + @('1150506'))
+  $x = (VRow '1150500003' 1 '9981-M' 6 72 432);  $inc1 += , @($x + @('1150505'))                         # 新的單
+  $INC1 = Join-Path $FX 'JMSINC.xlsx'; WriteSrc $INC1 $INCH $inc1
+  $IBK = Join-Path $FX 'JMSIBK.xlsx'; WriteSrc $IBK (@($INCH[0], 'SERIES') + $INCH[1..23]) @(, @(@('1150490001', '01') + (VRow '1150490001' 1 '907-L' 1 100 100)[1..22] + @('1150430')))
+  # 第二次：只匯出 5 月（實際日期 1150501～1150531）。1150500001 實際日期在 4 月（轉月）→ 不能被當成作廢；1150500002 在期間內卻沒有 → 作廢
+  $inc2 = @()
+  $x = (VRow '1150500003' 1 '9981-M' 6 72 432);  $inc2 += , @($x + @('1150505'))
+  $x = (VRow '1150500004' 1 '378-L' 4 190 760);  $inc2 += , @($x + @('1150531'))
+  $INC2 = Join-Path $FX 'JMSINC_5月.xlsx'; WriteSrc $INC2 $INCH $inc2
+  $wb.Close($false)
+} finally { $xl.Quit(); [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($xl); $xl = $null; [GC]::Collect(); [GC]::WaitForPendingFinalizers() }
+function RunV($master, $out, $sal, $ret, $extra = @()) {
+  $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', $TOOL, '-Vendor', '-NoUI', '-NoRefresh', '-Master', $master, '-Sales', $sal, '-Out', $out) + $extra
+  if ($ret) { $a += @('-Returns', $ret) }
+  & powershell @a | ForEach-Object { Write-Host "    | $_" }
+  return $LASTEXITCODE
+}
+function LastReport { [IO.File]::ReadAllText((Get-ChildItem $FX -Filter '廠商更新報告_*.txt' | Sort-Object LastWriteTime | Select-Object -Last 1).FullName) }
+$VO1 = Join-Path $FX 'vendor_out1.xlsx'
+ok ((RunV $VM $VO1 $INC1 $IBK) -eq 0) '更新廠商總表：執行成功（JMSINC＋JMSIBK，總表裡只有進貨）'
+$vr1 = LastReport
+ok ($vr1.Contains('新增 1 張單、1 筆') -and $vr1.Contains('改用新資料：1 張單') -and $vr1.Contains('工作表「進貨資料」')) '廠商總表：依表頭找到工作表，新增 1 張、改用新資料 1 張'
+ok ($vr1.Contains('沒有退回廠商的工作表') -and $vr1.Contains('JMSIBK.xlsx')) '廠商總表裡沒有退回廠商的工作表 → JMSIBK 跳過，報告寫明'
+ok (-not $vr1.Contains('業務員')) '廠商報告沒有業務員的字樣'
+$xl = New-Object -ComObject Excel.Application; $xl.DisplayAlerts = $false
+try {
+  $wb = $xl.Workbooks.Open($VO1, 0, $true); $ws = $wb.Worksheets.Item('進貨資料'); $last = Last-Row $ws 1; $v = $ws.Range("A1:AA$last").Value2
+  ok ($last -eq 7 -and $v[1, 27] -eq '實際打單日期') "廠商總表：6 筆資料，AA 欄新增「實際打單日期」（$last 列、AA1=$($v[1, 27])）"
+  $nr = 0; $q2 = 0; for ($i = 2; $i -le $last; $i++) { if ($v[$i, 1] -eq '1150500003') { $nr = $i }; if ($v[$i, 1] -eq '1150400002') { $q2 = $v[$i, 10] } }
+  ok ($nr -gt 0 -and $v[$nr, 24] -eq '2501測試工廠' -and $v[$nr, 25] -eq 72 -and $ws.Cells.Item($nr, 24).HasFormula -and $v[$nr, 27] -eq '1150505') '新的單：X～Z 公式補上、實際打單日期寫入'
+  ok ($q2 -eq 6) '內容不同的單改用新資料（數量 5 → 6）'
+  ok ($ws.ListObjects.Item('表格1').Range.Rows.Count -eq $last) '表格1 跟著資料加長'
+  $wb.Close($false)
+} finally { $xl.Quit(); [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($xl); $xl = $null; [GC]::Collect(); [GC]::WaitForPendingFinalizers() }
+Start-Sleep -Seconds 61   # 報告檔名到分鐘
+$VO2 = Join-Path $FX 'vendor_out2.xlsx'
+ok ((RunV $VO1 $VO2 $INC2 $null @('-RemoveMissing')) -eq 0) '更新廠商總表：只匯出 5 月的資料再跑一次（加 -RemoveMissing）'
+$vr2 = LastReport
+ok ($vr2.Contains('轉月單') -and $vr2.Contains('1 張（多半是月底的轉月單）')) '單號 11505、實際日期在 4 月的轉月單：不算作廢，報告寫 1 張'
+$xl = New-Object -ComObject Excel.Application; $xl.DisplayAlerts = $false
+try {
+  $wb = $xl.Workbooks.Open($VO2, 0, $true); $ws = $wb.Worksheets.Item('進貨資料'); $last = Last-Row $ws 1; $v = $ws.Range("A1:A$last").Value2
+  $keys = @{}; for ($i = 2; $i -le $last; $i++) { $keys[[string]$v[$i, 1]] = 1 }
+  ok ($keys.ContainsKey('1150500001') -and -not $keys.ContainsKey('1150500002') -and $keys.ContainsKey('1150500004') -and $keys.ContainsKey('1150400001')) '轉月單保留；實際日期在期間內、系統沒有的 1150500002 刪除；4 月的單不受影響'
+  $wb.Close($false)
+} finally { $xl.Quit(); [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($xl); $xl = $null; [GC]::Collect(); [GC]::WaitForPendingFinalizers() }
+
 Write-Host '全部通過'
