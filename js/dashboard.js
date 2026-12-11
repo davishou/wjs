@@ -287,6 +287,8 @@
         alerts.push({ k: 'unmapped', lv: 'warn', t: `有 ${unm.length} 個商品類別代碼沒有分類`, s: '見最下面「缺少的資料」。' });
       }
     }
+    const CF = E.ds.costFix;
+    if (CF && CF.bad) miss.push(['出貨單上成本是 0 或負數的筆數', `共 ${nf0.format(CF.bad)} 筆有金額、但成本是 0 或負數。算毛利時已改用同一個商品、時間最接近的月份的平均成本（${nf0.format(CF.fixed - CF.bySty)} 筆用同商品代號、${nf0.format(CF.bySty)} 筆用同款號${CF.miss ? `，<b>${nf0.format(CF.miss)} 筆找不到可以參考的成本，照原本的算</b>` : ''}）。原始資料沒有改，在樞紐分析的明細可以看「補的成本」（紅字）；建議回系統把成本補正。`]);
     if (!fixed) miss.push(['每月固定費用', '損益兩平需要。在上面「損益兩平」輸入。']);
     if (!ar) miss.push(['應收帳款餘額', '應收帳款天數需要。在上面「應收帳款天數」輸入；或確認總表 RECEIVE、PAY 欄的意思後改成自動計算。']);
     miss.push(['庫存與進貨（採購）資料', '總表只有銷貨和退貨，所以無法算存貨週轉天數、缺貨或庫存過多。若有庫存表，可以再加進來。']);

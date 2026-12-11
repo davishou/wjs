@@ -903,7 +903,8 @@
     { key: 'cust', label: '客戶代號' }, { key: 'cname', label: '客戶名' }, { key: 'region', label: '區域' }, { key: 'rep', label: '業務員' },
     { key: 'cat', label: '類別' }, { key: 'sku', label: '商品代號' }, { key: 'color', label: '顏色' },
     { key: 'qty', label: '數量', n: 1, fmt: 'int' }, { key: 'unit', label: '單位' }, { key: 'sold', label: '賣出數', n: 1, fmt: 'int' },
-    { key: 'cost', label: '單價', n: 1, fmt: 'money2' }, { key: 'price', label: '售價', n: 1, fmt: 'money2' },
+    { key: 'cost', label: '單價（成本）', n: 1, fmt: 'money2' }, { key: 'costFix', label: '補的成本', n: 1, render: (r) => (r.costFix == null ? '' : `<span class="est">${fmt.money2(r.costFix)}</span>`) },
+    { key: 'price', label: '售價', n: 1, fmt: 'money2' },
     { key: 'amt', label: '金額', n: 1, fmt: 'money' }, { key: 'profit', label: '毛利', n: 1, fmt: 'money' },
     { key: 'margin', label: '毛利率', n: 1, fmt: 'pct' },
   ];
@@ -912,6 +913,7 @@
     for (const c of DETAIL_COLS) {
       const k = c.key;
       if (k === 'src') o.src = ds.src[i] ? '退貨' : '進貨';
+      else if (k === 'costFix') { const v = ds.num.costFix ? ds.num.costFix[i] : NaN; o.costFix = Number.isNaN(v) ? null : v; }
       else if (k === 'margin') o.margin = ds.num.amt[i] ? ds.num.profit[i] / ds.num.amt[i] : null;
       else if (ds.str[k]) o[k] = ds.str[k].dict[ds.str[k].codes[i]];
       else if (c.fmtFn) o[k] = c.fmtFn(ds.num[k] ? ds.num[k][i] : 0);
@@ -935,7 +937,7 @@
     if (so && DETAIL_COLS.some((c) => c.key === so.key)) {
       const ds = S.E.ds, k = so.key, col = DETAIL_COLS.find((c) => c.key === k);
       const key = k === 'src' ? (i) => ds.src[i] : k === 'margin' ? (i) => (ds.num.amt[i] ? ds.num.profit[i] / ds.num.amt[i] : null)
-        : ds.str[k] ? (i) => ds.str[k].dict[ds.str[k].codes[i]] : ds.num[k] ? (i) => ds.num[k][i] : null;
+        : ds.str[k] ? (i) => ds.str[k].dict[ds.str[k].codes[i]] : ds.num[k] ? (i) => (Number.isNaN(ds.num[k][i]) ? null : ds.num[k][i]) : null;
       if (key) {
         const coll = new Intl.Collator('zh-Hant', { numeric: true });
         const kv = new Map(); for (const i of idx) kv.set(i, key(i));

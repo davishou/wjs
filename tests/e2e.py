@@ -645,6 +645,21 @@ async def raw_import(b):
     d3 = await pg.evaluate('window.__detail')
     ok('毛利率' in await pg.text_content('#pvTable thead') and d3['first'][0]['margin'] >= d3['first'][1]['margin'], '明細有每一筆的「毛利率」，也可以排序')
     await pg.evaluate("window.__app.pivot.dsort = null")
+    # 成本是 0 或負數、但有金額 → 用同商品代號、最接近月份的平均成本算毛利（原始資料不動）
+    cf = await pg.evaluate('''(() => {
+      const d = (a) => ({ dict: [...new Set(a)], codes: Int32Array.from(a, (x) => [...new Set(a)].indexOf(x)) });
+      const ord = ['11401000001', '11406000001', '11406000002', '11412000001', '11406000003', '11406000004'];
+      const sku = ['A100L', 'A100L', 'A100L', 'A100L', 'A100XL', 'B9'];
+      const raw = { n: 6, nSales: 6, nReturns: 0, src: new Uint8Array(6), str: { ord: d(ord), cat: d(Array(6).fill('01')), sku: d(sku), color: d(Array(6).fill('08')), unit: d(['打','打','件','打','打','打']),
+        cust: d(Array(6).fill('A001')), cname: d(Array(6).fill('甲')), rep: d(Array(6).fill('02')) },
+        num: { cost: Float64Array.from([600, 0, -1821.6, 1020, 0, 0]), price: Float64Array.from([1320, 1320, 110, 1320, 1320, 1320]), qty: Float64Array.from([1, 2, 12, 1, 1, 1]),
+          unitn: Float64Array.from([2, 2, 1, 2, 2, 2]), amt: Float64Array.from([1320, 2640, 1320, 1320, 1320, 1320]), date: new Float64Array(6) } };
+      const ds = Dataset.hydrate(raw, null, { ymMode: 'ord' });
+      return { fix: [...ds.num.costFix].map((v) => (Number.isNaN(v) ? null : +v.toFixed(2))), profit: [...ds.num.profit].map((v) => +v.toFixed(2)), info: ds.costFix, cost: [...raw.num.cost] };
+    })()''')
+    ok(cf['fix'][1] == 600 and cf['fix'][2] == 50 and cf['fix'][4] == 600 and cf['fix'][5] is None and cf['fix'][0] is None and abs(cf['profit'][1] - 2640 * (1 - 600 / 1320)) < 0.01
+       and cf['info'] == {'bad': 4, 'fixed': 3, 'bySty': 1, 'miss': 1} and cf['cost'][2] == -1821.6,
+       f'成本 0／負數：用同商品代號最接近月份的成本（114/06 → 114/01 的 600，不用較遠的 114/12）、件換打、找不到用同款號、都沒有照原本，原始成本不動 {cf}')
     # WPS 另存的 Excel（工作表叫 JMSSAL／JMSSBK、英文表頭）也可以
     await nav(pg, 'data'); await pg.evaluate("document.querySelector('#importProgress p').textContent = ''"); await pg.set_input_files('#fileXlsx', [FX + '/JMSSAL.xlsx', FX + '/JMSSBK.xlsx']); t = await wait_done(pg)
     ok(f"{exp['nSales']} 筆進貨" in t and same_months(await pg.evaluate(NET_BY_YM), exp['by_date']), '另存成 Excel 的 JMSSAL＋JMSSBK：' + t)

@@ -403,6 +403,38 @@
     const style = new Int32Array(n), size = new Int32Array(n);
     for (let r = 0; r < n; r++) { style[r] = stOf[sC[r]]; size[r] = szOf[sC[r]]; }
     ds.str.style = { dict: stD.list, codes: style };
+    // 成本是 0 或負數、但有金額的那一筆（2026-12-11 使用者要求，方案 A）：毛利改用「同一個商品代號、時間最接近的月份」的平均成本來算
+    //   （成本會隨通膨慢慢漲，所以要用同期間的）；找不到同商品代號就用同款號；都沒有就照原本的。原始資料（raw.num.cost）不動，補的成本放 num.costFix（沒補是 NaN）。
+    const costFix = new Float64Array(n).fill(NaN);
+    {
+      const per = (u) => (u === 2 ? 12 : u === 1 ? 1 : 0);
+      const mi = (v) => Math.floor(v / 100) * 12 + (v % 100);
+      const acc = [new Map(), new Map()]; // [商品代號, 款號] → Map(月 → [成本×件數, 件數])
+      let bad = 0;
+      for (let r = 0; r < n; r++) {
+        const k = per(unitn[r]); if (!k || !(price[r] > 0)) continue;
+        if (cost[r] > 0) {
+          const w = Math.abs(qty[r] * k) || 1, pp = cost[r] / k, m = mi(ym[r]);
+          [sC[r], style[r]].forEach((key, j) => { let a = acc[j].get(key); if (!a) acc[j].set(key, (a = new Map())); const x = a.get(m); if (x) { x[0] += pp * w; x[1] += w; } else a.set(m, [pp * w, w]); });
+        } else if (amt[r]) bad++;
+      }
+      let fixed = 0, bySty = 0, miss = 0;
+      if (bad) {
+        const lists = acc.map((A) => { const L = new Map(); A.forEach((a, key) => L.set(key, [...a.entries()].map(([m, [t, w]]) => [m, t / w]).sort((x, y) => x[0] - y[0]))); return L; });
+        const near = (L, m) => { if (!L || !L.length) return null; let best = L[0]; for (const e of L) if (Math.abs(e[0] - m) < Math.abs(best[0] - m)) best = e; return best[1]; };
+        for (let r = 0; r < n; r++) {
+          const k = per(unitn[r]); if (!k || !(price[r] > 0) || cost[r] > 0 || !amt[r]) continue;
+          const m = mi(ym[r]);
+          let pp = near(lists[0].get(sC[r]), m), how = 0;
+          if (pp == null) { pp = near(lists[1].get(style[r]), m); how = 1; }
+          if (pp == null) { miss++; continue; }
+          costFix[r] = pp * k; fixed++; if (how) bySty++;
+          profit[r] = amt[r] * (1 - costFix[r] / price[r]);
+        }
+      }
+      ds.costFix = { bad, fixed, bySty, miss };
+    }
+    ds.num.costFix = costFix;
     ds.str.size = { dict: szD.list.map((x) => x || '（無尺寸）'), codes: size, rank: szD.list.map(sizeRank) };
     // 商品類別：有分類表時顯示「代碼 名稱」，並加上大類（男／女／童／配件）
     const cmap = (meta && meta.cat && meta.cat.map) || null;
