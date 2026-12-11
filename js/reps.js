@@ -29,6 +29,28 @@
     const grand = (f) => obj(E.pivot({ rows: [], cols: null, measures: MS, filter: f }).grand);
     const gCur = grand(R.f), gPrev = hasPrev ? grand(R.pf) : null;
     const coPer = rate(gCur.net, gCur.custs), coPerPrev = gPrev ? rate(gPrev.net, gPrev.custs) : null;
+    // 每位「還在買」客戶的業績（2026-12-11 使用者要求：不要被靜止戶影響；有的業務接手太多客戶，有的客戶已經沒在做了）
+    //   靜止戶 = 到期間最後一個月為止，已經 W 個月以上沒買（預設 6，可選 3／6／12）。
+    //   負責客戶 = 近 24 個月有買過、最近一次是跟這位業務買的客戶（業務交接後算新業務的）。
+    //   每位活躍客戶業績 = 期間內「還沒靜止的客戶」的淨銷售 ÷ 這些客戶數。
+    const W = [3, 6, 12].includes(st.idleW) ? st.idleW : 6;
+    const { ymDiff } = root.EngineMeta;
+    const activeStats = (end, f) => {
+      const ds = E.ds, ckC = ds.str.ck.codes, repC = ds.str.rep.codes, ymA = ds.num.ym, src = ds.src;
+      const nC = ds.str.ck.dict.length, lastYm = new Int32Array(nC), lastRep = new Int32Array(nC).fill(-1);
+      for (let i = 0; i < ds.n; i++) { if (src[i]) continue; const y = ymA[i]; if (y > end) continue; const c = ckC[i]; if (y >= lastYm[c]) { lastYm[c] = y; lastRep[c] = repC[i]; } }
+      const idle = (c) => (lastYm[c] ? ymDiff(end, lastYm[c]) : 999);
+      const out = new Map(), get = (k) => { let o = out.get(k); if (!o) out.set(k, (o = { owned: 0, dormant: 0, net: 0, custs: 0 })); return o; };
+      const repLab = ds.str.rep.dict;
+      for (let c = 0; c < nC; c++) { if (lastRep[c] < 0) continue; const d = idle(c); if (d >= 24) continue; const o = get(repLab[lastRep[c]]); o.owned++; if (d >= W) o.dormant++; }
+      const T = { net: 0, cks: new Set() };
+      E.pivot({ rows: ['rep', 'ck'], cols: null, measures: ['net'], filter: f }).rows.forEach((r) => {
+        const c = r.codes[1]; if (idle(c) >= W) return;
+        const o = get(r.labels[0]); o.net += r.vals[0][0]; o.custs++; T.net += r.vals[0][0]; T.cks.add(c);
+      });
+      return { by: out, co: rate(T.net, T.cks.size) };
+    };
+    const AS = activeStats(F[1], R.f), ASp = hasPrev && R.P ? activeStats(R.P[1], R.pf) : null;
     // 有出現過的業務（全部期間）
     const allReps = E.pivot({ rows: ['rep'], cols: null, measures: ['net'], filter: {} }).rows.map((r) => r.labels[0]);
     const sortRep = (a, b) => (+a || 9e9) - (+b || 9e9) || String(a).localeCompare(String(b));
@@ -53,12 +75,16 @@
       const q = (st.q || '').trim().toLowerCase();
       const rows = allReps.filter((r) => !q || repName(r).toLowerCase().includes(q) || String(r).toLowerCase().includes(q)).map((r) => {
         const v = cur.get(r) || obj(null), pv = prev.get(r) || obj(null);
-        return { rep: r, label: repName(r), ...v, share: rate(v.net, totNet), prevNet: pv.net, yoy: chg(v.net, pv.net), margin: rate(v.profit, v.sales), retRate: rate(v.returns, v.sales), avg: rate(v.sales, v.orders), prevCusts: pv.custs, perCust: rate(v.net, v.custs), prevPerCust: rate(pv.net, pv.custs) };
+        return { rep: r, label: repName(r), ...v, share: rate(v.net, totNet), prevNet: pv.net, yoy: chg(v.net, pv.net), margin: rate(v.profit, v.sales), retRate: rate(v.returns, v.sales), avg: rate(v.sales, v.orders), prevCusts: pv.custs, perCust: rate(v.net, v.custs), prevPerCust: rate(pv.net, pv.custs),
+          ...(() => { const a = AS.by.get(r) || {}, b = ASp ? ASp.by.get(r) || {} : {}; return { owned: a.owned || 0, dormant: a.dormant || 0, activeCusts: a.custs || 0, perActive: rate(a.net, a.custs), prevPerActive: rate(b.net, b.custs) }; })() };
       }).filter((r) => r.sales || r.returns || r.prevNet).sort((a, b) => b.net - a.net);
       body.innerHTML = `<div class="panel"><div class="panel-head"><h2>每位業務的銷售狀況</h2></div><p class="hint">點圖或名字看那位業務的詳細情形；也可以在上面搜尋。</p>
         <div class="grid2 tight"><div><h3>佔全公司淨銷售</h3><div id="rsPie"></div></div><div><h3>淨銷售${hasPrev ? '（細線 = 去年同期）' : ''}</h3><div id="rsBars"></div></div></div>
         <details class="numtab"><summary>數字表（毛利（扣退貨）、總毛利率、退貨率、客戶數、單數）</summary><div id="rsTable" class="db-scroll"></div></details></div>
         <div class="panel"><div class="panel-head"><h2>每客戶業績量</h2></div><p class="hint">每位業務平均一位客戶買多少 = 淨銷售 ÷ 有交易的客戶數。${hasPrev ? '細線是去年同期。' : ''}全公司平均 <b>${fmt.money(Math.round(coPer || 0))}</b>${coPerPrev ? `（去年同期 ${fmt.money(Math.round(coPerPrev))} ${arrow(chg(coPer, coPerPrev))}）` : ''}。客戶多但每位買得少，表示可以加強單一客戶的深耕；客戶少但每位買很多，要注意太依賴少數大客戶。</p><div id="rsPerCust"></div></div>
+        <div class="panel"><div class="panel-head"><h2>每位「還在買」的客戶業績（不算靜止戶）</h2></div>
+          <div class="toolbar"><label class="inline">靜止戶 = <select id="rsIdleW">${[3, 6, 12].map((m) => `<option value="${m}" ${m === W ? 'selected' : ''}>${m} 個月以上沒買</option>`).join('')}</select></label></div>
+          <p class="hint">只算到期間最後一個月為止還在買的客戶：期間內這些客戶的淨銷售 ÷ 客戶數。${hasPrev ? '細線是去年同期（同樣算法）。' : ''}全公司平均 <b>${fmt.money(Math.round(AS.co || 0))}</b>。右邊寫每位業務「負責的客戶」（近 2 年有買、最近一次跟他買）有幾位、其中幾位已經靜止——靜止比例高，可能是客戶太多顧不到，或客戶本身已經不做了，可以考慮重新分配或請業務回訪。</p><div id="rsPerActive"></div></div>
         <div class="panel"><div class="panel-head"><h2>每月淨銷售（近 24 個月）</h2></div><p class="hint">這段期間淨銷售最高的 ${Math.min(COLORS.length, rows.length)} 位業務，每人一條線。</p><div class="chart tall" id="rsMonthChart"></div></div>
         <div class="panel"><div class="panel-head"><h2>每年淨銷售</h2></div><p class="hint">每位業務每一年的淨銷售，▲▼ 是和前一年比。${ref % 100 < 12 ? `今年還沒過完（到 ${ymLabel(E.maxYm)}），最右邊另外列出每年 1～${ref % 100} 月的同期比較；圖上有 * 的年份還沒過完。` : ''}</p><div class="chart" id="rsYearChart"></div><details class="numtab"><summary>數字表</summary><div id="rsYears" class="table-wrap db-scroll"></div></details></div>`;
       const cols = [
@@ -71,6 +97,8 @@
         { key: 'netProfit', label: '毛利（扣退貨）', n: 1, fmt: 'money' }, { key: 'margin', label: '總毛利率', n: 1, fmt: 'pct' }, { key: 'retRate', label: '退貨率', n: 1, fmt: 'pct' },
         { key: 'custs', label: '客戶數', n: 1, render: (r) => nf0.format(r.custs) + (hasPrev ? `<small class="muted">（去年 ${nf0.format(r.prevCusts)}）</small>` : '') },
         { key: 'perCust', label: '每客戶業績', n: 1, render: (r) => (r.perCust == null ? '<span class="muted">—</span>' : fmt.money(Math.round(r.perCust)) + (hasPrev && r.prevPerCust ? `<small>${arrow(chg(r.perCust, r.prevPerCust))}</small>` : '')) },
+        { key: 'perActive', label: '每位還在買的客戶業績', n: 1, render: (r) => (r.perActive == null ? '<span class="muted">—</span>' : fmt.money(Math.round(r.perActive)) + `<small class="muted">（${nf0.format(r.activeCusts)} 位）</small>`) },
+        { key: 'dormant', label: '負責客戶／靜止', n: 1, render: (r) => `${nf0.format(r.owned)} 位／<span class="${r.owned && r.dormant / r.owned >= 0.3 ? 'down' : ''}">${nf0.format(r.dormant)} 位${r.owned ? `（${fmt.pct(r.dormant / r.owned)}）` : ''}</span>` },
         { key: 'orders', label: '出貨單數', n: 1, fmt: 'int' }, { key: 'avg', label: '平均每單', n: 1, fmt: 'money' },
       );
       const pick = (r) => { st.sel = r.rep; st.q = ''; ctx.save(); ctx.rerender(); window.scrollTo(0, 0); };
@@ -78,6 +106,8 @@
       Charts.donut($('#rsPie'), { items: rows.filter((r) => r.net > 0).map((r) => ({ label: r.label, value: r.net, cls: ctx.colorOf('rep', r.rep), rep: r.rep })), fmt: fmt.big, title: '各業務佔比', center: { value: fmt.big(totNet), label: '全公司' }, onClick: pick });
       Charts.hbars($('#rsBars'), { rows: rows.map((r) => ({ label: r.label, value: r.net, prev: hasPrev ? r.prevNet : null, cls: ctx.colorOf('rep', r.rep), rep: r.rep, note: hasPrev ? (r.prevNet ? arrow(r.yoy) : '<span class="muted">新</span>') : '' })), fmt: fmt.big, onClick: pick, limit: 20 });
       Charts.hbars($('#rsPerCust'), { rows: rows.filter((r) => r.custs > 0 && r.perCust > 0).sort((a, b) => b.perCust - a.perCust).map((r) => ({ label: r.label, value: r.perCust, prev: hasPrev ? r.prevPerCust : null, cls: ctx.colorOf('rep', r.rep), rep: r.rep, note: `${nf0.format(r.custs)} 位客戶${hasPrev && r.prevPerCust ? ' ' + arrow(chg(r.perCust, r.prevPerCust)) : ''}` })), fmt: (v) => fmt.money(Math.round(v)), onClick: pick, limit: 30 });
+      Charts.hbars($('#rsPerActive'), { rows: rows.filter((r) => r.perActive > 0).sort((a, b) => b.perActive - a.perActive).map((r) => ({ label: r.label, value: r.perActive, prev: hasPrev ? r.prevPerActive : null, cls: ctx.colorOf('rep', r.rep), rep: r.rep, note: `還在買 ${nf0.format(r.activeCusts)} 位・負責 ${nf0.format(r.owned)} 位<span class="${r.owned && r.dormant / r.owned >= 0.3 ? 'down' : 'muted'}">（靜止 ${nf0.format(r.dormant)}）</span>` })), fmt: (v) => fmt.money(Math.round(v)), onClick: pick, limit: 30 });
+      $('#rsIdleW').onchange = (e) => { st.idleW = +e.target.value; ctx.save(); ctx.rerender(); };
       const top = rows.slice(0, COLORS.length);
       const ymByRep = new Map(top.map((r) => [r.rep, yearMonth({ rep: new Set([rd.labels.indexOf(r.rep)]) })]));
       // 每年
@@ -98,7 +128,7 @@
         Charts.render($('#rsYearChart'), { type: 'bar', labels: rows.slice(0, 10).map((r) => r.label), series: ys.map((yy, i) => ({ name: yy + '年' + (yy === Math.floor(E.maxYm / 100) && E.maxYm % 100 < 12 ? '*' : ''), cls: COLORS[(i + COLORS.length - ys.length) % COLORS.length], values: rows.slice(0, 10).map((r) => yr(yFull, r.rep, yy) ?? null) })), fmt: fmt.money, axisFmt: fmt.axis, title: '每位業務每年淨銷售' });
       };
       draw();
-      return { mode: 'all', rows: rows.map((r) => ({ rep: r.rep, net: r.net, prevNet: r.prevNet, custs: r.custs, perCust: r.perCust })), coPer, redraw: draw };
+      return { mode: 'all', rows: rows.map((r) => ({ rep: r.rep, net: r.net, prevNet: r.prevNet, custs: r.custs, perCust: r.perCust, perActive: r.perActive, activeCusts: r.activeCusts, owned: r.owned, dormant: r.dormant })), coPer, coActive: AS.co, W, redraw: draw };
     }
 
     // ---------- 單一業務 ----------
@@ -133,6 +163,7 @@
           kpi('退貨率', fmt.pct(rate(c.returns, c.sales)), `退貨 ${fmt.big(c.returns)}`, hasPrev ? `去年同期 ${fmt.pct(rate(p.returns, p.sales))}` : ''),
           kpi('交易客戶數', nf0.format(c.custs), `新客戶 ${nf0.format(newC)} 位`, hasPrev ? `去年同期 ${nf0.format(p.custs)} 位、沒再買 ${nf0.format(lost.length)} 位` : ''),
           kpi('每客戶業績', fmt.money(Math.round(rate(c.net, c.custs) || 0)), `= 淨銷售 ÷ ${nf0.format(c.custs)} 位客戶`, `全公司平均 ${fmt.money(Math.round(coPer || 0))}`, hasPrev && p.custs ? `去年同期 ${fmt.money(Math.round(rate(p.net, p.custs)))} ${arrow(chg(rate(c.net, c.custs), rate(p.net, p.custs)))}` : ''),
+          (() => { const a = AS.by.get(sel) || { owned: 0, dormant: 0, net: 0, custs: 0 }; return kpi('每位還在買的客戶業績', a.custs ? fmt.money(Math.round(a.net / a.custs)) : '—', `${nf0.format(a.custs)} 位還在買（${W} 個月內有買）`, `負責 ${nf0.format(a.owned)} 位，靜止 <span class="${a.owned && a.dormant / a.owned >= 0.3 ? 'down' : ''}">${nf0.format(a.dormant)} 位</span>`, `全公司平均 ${fmt.money(Math.round(AS.co || 0))}`); })(),
           kpi('出貨單數', nf0.format(c.orders), `平均每單 ${fmt.money(rate(c.sales, c.orders))}`, hasPrev ? `去年同期 ${nf0.format(p.orders)} 張` : ''),
         ].join('')}</div></div>
       <div class="panel"><div class="panel-head"><h2>這段期間的走勢 <span class="linked">跟著期間</span></h2></div><p class="hint" id="rsTrendHint"></p><div class="chart" id="rsTrend"></div></div>

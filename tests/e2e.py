@@ -484,6 +484,13 @@ async def reps_page(pg, d):
     ok(cols.split('/')[0] == cols.split('/')[1], f'每位業務一個不同的顏色（{cols}）')
     ok(all(x['custs'] == 0 or abs(x['perCust'] - x['net'] / x['custs']) < 0.01 for x in r['rows']) and await pg.locator('#rsPerCust .hb-row').count() > 0 and r.get('coPer', 0) > 0,
        '業務：每客戶業績量 = 淨銷售 ÷ 客戶數，有長條圖和全公司平均')
+    ok(r['W'] == 6 and all(x['activeCusts'] <= x['custs'] and x['dormant'] <= x['owned'] for x in r['rows']) and await pg.locator('#rsPerActive .hb-row').count() > 0 and r.get('coActive', 0) > 0,
+       '業務：每位還在買的客戶業績（不算 6 個月以上沒買的靜止戶）、負責客戶／靜止數')
+    await pg.select_option('#rsIdleW', '3'); await pg.wait_for_timeout(400)
+    r3 = await pg.evaluate('window.__reps')
+    ok(r3['W'] == 3 and sum(x['activeCusts'] for x in r3['rows']) <= sum(x['activeCusts'] for x in r['rows']) and sum(x['dormant'] for x in r3['rows']) >= sum(x['dormant'] for x in r['rows']),
+       '靜止戶改成 3 個月：還在買的客戶變少、靜止變多')
+    await pg.select_option('#rsIdleW', '6'); await pg.wait_for_timeout(400); r = await pg.evaluate('window.__reps')
     ok(r['mode'] == 'all' and abs(sum(x['net'] for x in r['rows']) - d['cur']['net']) < 0.01, f"業務：每位業務的淨銷售加起來 {sum(x['net'] for x in r['rows']):.0f} = 全公司 {d['cur']['net']:.0f}（{len(r['rows'])} 位）")
     ok(await pg.locator('#rsMonthChart svg').count() == 1 and await pg.locator('#rsYears table').count() == 1, '業務：每月曲線、每年表')
     one = r['rows'][0]
