@@ -905,12 +905,14 @@
     { key: 'qty', label: '數量', n: 1, fmt: 'int' }, { key: 'unit', label: '單位' }, { key: 'sold', label: '賣出數', n: 1, fmt: 'int' },
     { key: 'cost', label: '單價', n: 1, fmt: 'money2' }, { key: 'price', label: '售價', n: 1, fmt: 'money2' },
     { key: 'amt', label: '金額', n: 1, fmt: 'money' }, { key: 'profit', label: '毛利', n: 1, fmt: 'money' },
+    { key: 'margin', label: '毛利率', n: 1, fmt: 'pct' },
   ];
   function detailRow(i) {
     const ds = S.E.ds; const o = { _i: i };
     for (const c of DETAIL_COLS) {
       const k = c.key;
       if (k === 'src') o.src = ds.src[i] ? '退貨' : '進貨';
+      else if (k === 'margin') o.margin = ds.num.amt[i] ? ds.num.profit[i] / ds.num.amt[i] : null;
       else if (ds.str[k]) o[k] = ds.str[k].dict[ds.str[k].codes[i]];
       else if (c.fmtFn) o[k] = c.fmtFn(ds.num[k] ? ds.num[k][i] : 0);
       else o[k] = ds.num[k][i];
@@ -928,11 +930,29 @@
       const hit = {}; for (const k of keys) hit[k] = ds.str[k].dict.map((s) => s.toLowerCase().includes(q));
       idx = idx.filter((i) => keys.some((k) => hit[k][ds.str[k].codes[i]]));
     }
+    // 點表頭排序（2026-12-11 使用者要求：明細要能依單價等欄位排序）；排的是全部符合的明細，不只畫面上的
+    const so = S.pivot.dsort;
+    if (so && DETAIL_COLS.some((c) => c.key === so.key)) {
+      const ds = S.E.ds, k = so.key, col = DETAIL_COLS.find((c) => c.key === k);
+      const key = k === 'src' ? (i) => ds.src[i] : k === 'margin' ? (i) => (ds.num.amt[i] ? ds.num.profit[i] / ds.num.amt[i] : null)
+        : ds.str[k] ? (i) => ds.str[k].dict[ds.str[k].codes[i]] : ds.num[k] ? (i) => ds.num[k][i] : null;
+      if (key) {
+        const coll = new Intl.Collator('zh-Hant', { numeric: true });
+        const kv = new Map(); for (const i of idx) kv.set(i, key(i));
+        idx = Array.from(idx).sort((a, b) => {
+          const x = kv.get(a), y = kv.get(b);
+          if (x == null && y == null) return a - b; if (x == null) return 1; if (y == null) return -1;
+          const d = col.n || typeof x === 'number' ? (x - y) : coll.compare(String(x ?? ''), String(y ?? ''));
+          return d * so.dir || a - b;
+        });
+      }
+    }
     detailIdx = idx;
     const n = idx.length; const LIM = 500;
     const rows = []; for (let j = 0; j < Math.min(n, 5000); j++) rows.push(detailRow(idx[j]));
     $('#pvMeta').textContent = `${nf0.format(n)} 筆明細 · ${Math.round(performance.now() - t0)} 毫秒` + (n > 5000 ? '（畫面最多列出 5,000 筆，匯出可取得全部）' : '');
-    table(box, DETAIL_COLS, rows, { limit: LIM, empty: '沒有符合條件的明細' });
+    table(box, DETAIL_COLS, rows, { limit: LIM, empty: '沒有符合條件的明細', sort: so, onSort: (k) => { S.pivot.dsort = toggleSort(S.pivot.dsort, k); savePivot(); renderDetail(); } });
+    window.__detail = { n, first: rows.slice(0, 3).map((r) => ({ cost: r.cost, margin: r.margin })) }; // 測試用
   }
 
   function exportPivot() {

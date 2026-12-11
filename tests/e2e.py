@@ -635,6 +635,16 @@ async def raw_import(b):
     await pg.evaluate("window.__app.pivot = { ...window.__app.pivot, mode: 'detail', filters: {} }"); await nav(pg, 'pivot'); await pg.wait_for_timeout(500)
     ok('實際日期' in await pg.text_content('#pvTable') and '114/10/30' in await pg.text_content('#pvTable'), '明細有「實際日期」欄')
     await pg.screenshot(path=SH + '/30_raw_detail.png')
+    await pg.click('#pvTable th[data-k=cost]'); await pg.wait_for_timeout(300)
+    d1 = await pg.evaluate('window.__detail')
+    await pg.click('#pvTable th[data-k=cost]'); await pg.wait_for_timeout(300)
+    d2 = await pg.evaluate('window.__detail')
+    ok(d1['first'][0]['cost'] >= d1['first'][1]['cost'] >= d1['first'][2]['cost'] and d2['first'][0]['cost'] <= d2['first'][1]['cost'] and d1['first'][0]['cost'] > d2['first'][0]['cost']
+       and await pg.locator('#pvTable th.sorted').count() == 1, f'明細可以點「單價」排序（大到小、再點小到大）{d1} {d2}')
+    await pg.click('#pvTable th[data-k=margin]'); await pg.wait_for_timeout(300)
+    d3 = await pg.evaluate('window.__detail')
+    ok('毛利率' in await pg.text_content('#pvTable thead') and d3['first'][0]['margin'] >= d3['first'][1]['margin'], '明細有每一筆的「毛利率」，也可以排序')
+    await pg.evaluate("window.__app.pivot.dsort = null")
     # WPS 另存的 Excel（工作表叫 JMSSAL／JMSSBK、英文表頭）也可以
     await nav(pg, 'data'); await pg.evaluate("document.querySelector('#importProgress p').textContent = ''"); await pg.set_input_files('#fileXlsx', [FX + '/JMSSAL.xlsx', FX + '/JMSSBK.xlsx']); t = await wait_done(pg)
     ok(f"{exp['nSales']} 筆進貨" in t and same_months(await pg.evaluate(NET_BY_YM), exp['by_date']), '另存成 Excel 的 JMSSAL＋JMSSBK：' + t)
