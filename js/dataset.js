@@ -417,7 +417,7 @@
       for (let r = 0; r < n; r++) {
         const u = unitn[r]; if (!per(u) || !(price[r] > 0)) continue;
         if (cost[r] > 0) {
-          const w = Math.abs(qty[r]) || 1, m = mi(ym[r]), c = Math.round(cost[r] * 100) / 100;
+          const w = Math.abs(qty[r]) || 1, m = mi(ym[r]), c = cost[r]; // 照原本的數字，不四捨五入（使用者：小數都有原因）
           [sC[r], style[r]].forEach((key, j) => {
             const A = acc[j][u]; let a = A.get(key); if (!a) A.set(key, (a = new Map()));
             let x = a.get(m); if (!x) a.set(m, (x = new Map())); x.set(c, (x.get(c) || 0) + w);

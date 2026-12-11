@@ -1107,7 +1107,7 @@
       { key: 'first', label: '第一筆售出', fmt: 'ym' }, { key: 'last', label: '最近售出', fmt: 'ym' },
       { key: 'tenure', label: '已賣(月)', n: 1, fmt: 'int' },
       { key: 'idle', label: '滯銷/停售(月)', n: 1, render: (r) => monthsCell(r.idle, 'idle', 24) },
-      { key: 'qty', label: '賣出數(全部)', n: 1, fmt: 'int' }, { key: 'recentQty', label: '近 12 月賣出', n: 1, fmt: 'int' },
+      { key: 'qty', label: '賣出數(全部)', n: 1, fmt: 'qty' }, { key: 'recentQty', label: '近 12 月賣出', n: 1, fmt: 'qty' },
       { key: 'sales', label: '銷貨金額(全部)', n: 1, fmt: 'money' }, { key: 'returns', label: '退貨金額(全部)', n: 1, fmt: 'money' },
       { key: 'retRate', label: '退貨率', n: 1, render: (r) => fmt.pct(r.sales ? r.returns / r.sales : null) },
       { key: 'custs', label: '客戶數', n: 1, fmt: 'int' },
@@ -1231,7 +1231,7 @@
     const rows = p.rows.map((r) => ({ code: r.labels[0], qty: r.vals[0][0], sales: r.vals[0][1], ret: r.vals[0][2], last: (prodIdx.get(r.labels[0]) || {}).last })).sort((a, b) => b.sales - a.sales);
     table($('#dwTop'), [
       { key: 'code', label: '款號' }, { key: 'last', label: '最近購買', fmt: 'ym' },
-      { key: 'qty', label: '賣出數', n: 1, fmt: 'int' }, { key: 'sales', label: '銷貨金額', n: 1, fmt: 'money' }, { key: 'ret', label: '退貨金額', n: 1, fmt: 'money' },
+      { key: 'qty', label: '賣出數', n: 1, fmt: 'qty' }, { key: 'sales', label: '銷貨金額', n: 1, fmt: 'money' }, { key: 'ret', label: '退貨金額', n: 1, fmt: 'money' },
     ], rows, { limit: 30, onRow: (r) => { const pp = S.E.products({}, refYm(), 'style').list.find((x) => x.code === r.code); if (pp) openProduct(pp, 'style', { ck: c.ck }); } });
     $('#dwPivot').onclick = () => { closeDrawer(); S.pivot = { ...S.pivot, mode: 'agg', rows: ['style'], col: 'year', measures: ['soldQty', 'net'], filters: { ck: [c.ck] } }; savePivot(); go('pivot'); };
   }
@@ -1244,7 +1244,7 @@
     const useAmt = (rows) => rows.every((r) => !r.qty); // 單位不是件／打時賣出數會是 0，改用金額
     const sizes = by('size'), colors = by('color');
     const key = useAmt(sizes) ? 'sales' : 'qty';
-    const vfmt = key === 'qty' ? (v) => nf0.format(v) + ' 件' : (v) => fmt.money(v) + ' 元';
+    const vfmt = key === 'qty' ? (v) => nfq.format(v) + ' 件' : (v) => fmt.money(v) + ' 元';
     const tot = sizes.reduce((s, r) => s + r[key], 0) || 1;
     const top = (rows) => rows.slice().sort((a, b) => b[key] - a[key]);
     const ss = top(sizes), cs = top(colors);
@@ -1303,7 +1303,7 @@
     $('#dwPer').onchange = (e) => { per = e.target.value; draw(); };
     table($('#dwTop'), [
       { key: 'name', label: '客戶', get: (r) => r.code + ' ' + r.name }, { key: 'last', label: '最近購買', fmt: 'ym' },
-      { key: 'qty', label: '賣出數', n: 1, fmt: 'int' }, { key: 'sales', label: '銷貨金額', n: 1, fmt: 'money' },
+      { key: 'qty', label: '賣出數', n: 1, fmt: 'qty' }, { key: 'sales', label: '銷貨金額', n: 1, fmt: 'money' },
     ], cl, { limit: 30, onRow: (c) => { ck = c.ck; draw(); $('.drawer-body').scrollTop = 0; } });
     $('#dwPivot').onclick = () => { closeDrawer(); S.pivot = { ...S.pivot, mode: 'agg', rows: ['ck'], col: 'year', measures: ['soldQty', 'net'], filters: { [level]: [code] } }; savePivot(); go('pivot'); };
   }
