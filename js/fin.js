@@ -58,7 +58,7 @@
     const F = fin(S);
     if (F.ar && F.ar[y] && F.ar[y].length) return { blocks: F.ar[y], src: '年報 Excel' };
     const r = recvBlocks(S, y);
-    return r ? { blocks: r.blocks, src: `收款登記（${r.months} 個月）`, partial: r.months < 12 } : null;
+    return r ? { blocks: r.blocks, src: `收款登記（${r.months} 個月）`, partial: r.months < 12, months: r.months } : null;
   }
   const sumBlocks = (bl) => { const t = {}; AR_COLS.forEach(([k]) => { t[k] = bl.reduce((s, b) => s + (+b[k] || 0), 0); }); return t; };
 
@@ -68,7 +68,7 @@
     const it = (lbl) => (items || []).find((x) => x.label.replace(/\s/g, '') === lbl);
     const A = arOf(S, y), T = A ? sumBlocks(A.blocks) : null;
     const r = { y, est: {} };
-    if (T) { r.rev = T.ar; r.ret = T.ret; r.disc = T.disc + T.bu + T.other; r.src = A.src; r.partial = A.partial; r.tax = T.tax; r.other = T.other; r.paid = T.paid; r.adj = T.adj; }
+    if (T) { r.rev = T.ar; r.ret = T.ret; r.disc = T.disc + T.bu + T.other; r.src = A.src; r.partial = A.partial; r.months = A.months || 12; r.tax = T.tax; r.other = T.other; r.paid = T.paid; r.adj = T.adj; }
     else if (items) { r.rev = (it('營業收入') || {}).v ?? null; r.ret = (it('退貨') || {}).v ?? null; r.disc = (it('銷貨折讓') || {}).v ?? null; r.src = '年報 Excel（年報表）'; ['rev', 'ret', 'disc'].forEach((k, i) => { const x = it(['營業收入', '退貨', '銷貨折讓'][i]); if (x && x.est) r.est[k] = true; }); }
     if (r.rev == null) return null;
     // 成本率：自己改的 > Excel 營業成本那列右邊的比率 > 銷售資料算的
@@ -102,7 +102,49 @@
     if (r.exp && r.exp.some((x) => x.est)) r.est.exp = true;
     r.net = r.gross != null && r.expTotal != null ? r.gross - r.expTotal : null;
     if (SY[y]) { r.sales = SY[y].sales; r.salesRet = SY[y].returns; }
+    r.bep = bepOf(r);
     return r;
+  }
+
+  // 損益兩平（2026-12-11 使用者要求）：運費、進口海運是「賣越多花越多」的變動成本，從營業毛利再扣掉；其他營業費用當固定費用。
+  //   A = 退貨能再賣的比例用目前設定（預設 8 成）；B = 假設退貨只有 2 成能再賣（多扣 成本率 × 退貨 × (設定 − 20%)）。
+  //   貢獻毛利率 = (營業毛利 − 運費 − 進口海運) ÷ 營業收入；損益兩平營業收入 = 固定費用 ÷ 貢獻毛利率。
+  const RESELL_LOW = 0.2;
+  const VAR_RE = [['運費', /運費/], ['進口海運', /海運/]];
+  function bepOf(r) {
+    if (r.gross == null || !r.rev) return null;
+    const v = { 運費: 0, 進口海運: 0 }; let inTotal = 0, found = false;
+    if (r.exp) {
+      let g = null, parentV = null, subSum = 0;
+      const close = () => { if (g) { v[g] += parentV != null ? parentV : subSum; } g = null; parentV = null; subSum = 0; };
+      for (const x of r.exp) {
+        if (!x.sub || !g) {
+          close();
+          const m = !x.own && VAR_RE.find(([, re]) => re.test(x.label));
+          if (m) { g = m[0]; found = true; parentV = x.v != null ? +x.v : null; inTotal += +x.v || 0; }
+          continue;
+        }
+        subSum += +x.v || 0; inTotal += +x.v || 0;
+      }
+      close();
+    }
+    const vc = v.運費 + v.進口海運;
+    const fixed = r.expTotal != null ? r.expTotal - inTotal : null;
+    const extraLow = Math.max(0, (r.rate || 0) * (r.ret || 0) * (r.resell - RESELL_LOW));
+    const gm = r.gross / r.rev, cmA = (r.gross - vc) / r.rev, cmB = (r.gross - extraLow - vc) / r.rev;
+    const mo = r.months || 12;
+    const be = (cm) => (fixed != null && cm > 0 ? fixed / cm : null);
+    const nr = r.rev - (r.ret || 0); // 扣掉退貨的淨額：提醒頁拿淨銷售比，所以用這個當分母
+    const cmNetA = nr > 0 ? (r.gross - vc) / nr : null, cmNetB = nr > 0 ? (r.gross - extraLow - vc) / nr : null;
+    return { freight: v.運費, ship: v.進口海運, vc, found, fixed, extraLow, gm, cmA, cmB, cmNetA, cmNetB, bepA: be(cmA), bepB: be(cmB), months: mo, resell: r.resell, low: RESELL_LOW };
+  }
+  // 提醒頁的損益兩平用：最近一個整年、算得出貢獻毛利率的年份
+  function latestBep(S) {
+    if (!S.E) return null;
+    const SY = salesByYear(S.E), P = years(S).map((y) => pl(S, y, SY)).filter((r) => r && r.bep && r.bep.cmNetA > 0);
+    const full = P.filter((r) => !r.partial);
+    const r = (full.length ? full : P).pop();
+    return r ? { y: r.y, partial: !!r.partial, ...r.bep } : null;
   }
 
   const head = (X, title, sub) => `<div class="view-head plan-head"><span class="plan-ic silver">${ICON}</span><div><h1>${title}</h1><p class="sub">${sub}</p></div></div>`;
@@ -149,6 +191,7 @@
           <li>營業成本 = 營業收入 × 成本率（每年用哪個成本率寫在下面「營業成本率」）。</li>
           <li>退貨成本 = 成本率 × 退貨 × 能再賣的比例 ${fmt.pct(P[0] ? P[0].resell : RESELL)}（退回的貨大約這麼多能再賣，推估）。</li>
           <li>年報 Excel 裡紅字的數字（例如還沒確定的薪資）照 Excel 標紅。</li></ul></div></div>
+      ${bepPanel(X, P)}
       <div class="panel"><div class="panel-head"><h2>營業成本率、退貨、呆帳</h2></div><p class="hint">成本率可以用銷售資料算出來的（${esc(basis)}，和應收帳款總表同一個基準；每一筆出貨的成本加總 ÷ 銷貨金額），或自己打。呆帳損失只填「確定收不回來」的金額，會放進營業費用。</p>
         <div class="toolbar"><label class="inline">退貨能再賣的比例 <input class="num-in" type="number" min="0" max="100" step="1" id="fnResell" value="${Math.round((P[0] ? P[0].resell : RESELL) * 100)}"> %</label><span class="muted">（推估；退貨成本 = 成本率 × 退貨 × 這個比例）</span></div>
         <div class="table-wrap tw-free"><table class="dt fin-t"><thead><tr><th>年</th><th class="n">年報 Excel</th><th class="n">銷售資料算的</th><th class="n">現在用</th><th>自己設定成本率（%）</th><th>呆帳損失</th></tr></thead><tbody>
@@ -170,7 +213,36 @@
       const v = t.value === '' ? null : +t.value / 100;
       await saveRate(X, +t.dataset.rate, v != null && isFinite(v) && v >= 0 ? v : null); X.toast('已儲存成本率'); renderPL(X);
     };
-    window.__fin = P.map((r) => ({ y: r.y, rev: r.rev, ret: r.ret, salesRet: r.salesRet, gross: r.gross, net: r.net, rate: r.rate })); // 測試用
+    window.__fin = P.map((r) => ({ y: r.y, rev: r.rev, ret: r.ret, salesRet: r.salesRet, gross: r.gross, net: r.net, rate: r.rate, bep: r.bep })); // 測試用
+  }
+  // 損益兩平表（每年一欄）
+  function bepPanel(X, P) {
+    const { fmt, esc } = X, L = P.filter((r) => r.bep);
+    if (!L.length) return '';
+    const money = (v) => (v == null ? '—' : fmt.money(Math.round(v)));
+    const pc = (v) => (v == null || !isFinite(v) ? '—' : fmt.pct(v));
+    const resA = Math.round(L[0].bep.resell * 100), resB = Math.round(L[0].bep.low * 100);
+    const row = (label, f, cls = '', hint = '') => `<tr class="${cls}"><th>${label}${hint ? `<small>${hint}</small>` : ''}</th>${L.map((r) => f(r.bep, r)).join('')}</tr>`;
+    const td = (v, c = '') => `<td class="n ${c}">${v}</td>`;
+    const safe = (b, r, bep) => { if (bep == null) return td('—'); const s = (r.rev - bep) / r.rev; return td(pc(s), s < 0 ? 'bad' : s < 0.1 ? 'warn' : ''); };
+    return `<div class="panel" id="fnBep"><div class="panel-head"><h2>損益兩平（BEP）</h2></div>
+      <p class="hint">運費、進口海運是「賣越多花越多」的變動成本，從營業毛利再扣掉，剩下的叫<b>貢獻毛利率</b>；其他營業費用當固定費用。損益兩平 = 固定費用 ÷ 貢獻毛利率（用營業收入算，和上面的營業收入比）。
+      A 欄退貨 ${resA}% 能再賣（上面設定的），B 欄假設退貨只有 ${resB}% 能再賣（多扣的退貨成本標紅）。</p>
+      <div class="table-wrap tw-free"><table class="dt fin-t bep-t"><thead><tr><th></th>${L.map((r) => `<th class="n">${r.y} 年${r.partial ? '<small>未滿一年</small>' : ''}</th>`).join('')}</tr></thead><tbody>
+      ${row('營業毛利率', (b) => td(pc(b.gm)), '', `退貨 ${resA}% 能再賣`)}
+      ${row('− 運費', (b, r) => td(b.found ? `${money(b.freight)}<small>${pc(b.freight / r.rev)}</small>` : '<span class="muted">沒有運費資料</span>'), '', '佔營業收入')}
+      ${row('− 進口海運', (b, r) => td(`${money(b.ship)}<small>${pc(b.ship / r.rev)}</small>`))}
+      ${row(`貢獻毛利率 A（退貨 ${resA}% 能再賣）`, (b) => td(`<b>${pc(b.cmA)}</b>`), 'b')}
+      ${row(`− 退貨只剩 ${resB}% 能再賣，多扣的退貨成本`, (b) => td(money(b.extraLow), 'est'))}
+      ${row(`貢獻毛利率 B（退貨 ${resB}% 能再賣）`, (b) => td(`<b>${pc(b.cmB)}</b>`, 'est'), 'b')}
+      ${row('固定費用（營業費用 − 運費 − 進口海運）', (b) => (b.fixed == null ? td('費用未記錄', 'muted') : td(money(b.fixed))))}
+      ${row('損益兩平營業收入 A', (b) => td(b.bepA == null ? '—' : `<b>${money(b.bepA)}</b><small>每月 ${money(b.bepA / b.months)}</small>`), 'b tot')}
+      ${row('損益兩平營業收入 B', (b) => td(b.bepB == null ? '—' : `<b>${money(b.bepB)}</b><small>每月 ${money(b.bepB / b.months)}</small>`, 'est'), 'b tot')}
+      ${row('實際營業收入', (b, r) => td(`${money(r.rev)}<small>每月 ${money(r.rev / b.months)}</small>`))}
+      ${row('安全邊際 A', (b, r) => safe(b, r, b.bepA), '', '（營業收入 − 損益兩平）÷ 營業收入')}
+      ${row('安全邊際 B', (b, r) => safe(b, r, b.bepB))}
+      </tbody></table></div>
+      <p class="hint">運費依年報表「運費」那一列（沒有金額就把下面各家貨運加起來）；進口海運依「進口海運」那一列；年報表沒有的年份用費用明細依名稱分類。貢獻毛利率 B 是推估（紅字）。</p></div>`;
   }
   async function saveRate(X, y, v) { const F = fin(X.S), rate = { ...(F.rate || {}) }; if (v == null) delete rate[y]; else rate[y] = v; await X.saveMetaLight({ fin: { ...F, rate } }); }
 
@@ -249,5 +321,5 @@
     F.src = { name, at: Date.now() };
     return F;
   }
-  root.Fin = { render, merge, pl, salesByYear, years, recvBlocks, catOf, ICON };
+  root.Fin = { render, merge, pl, bepOf, latestBep, salesByYear, years, recvBlocks, catOf, ICON };
 })(window);

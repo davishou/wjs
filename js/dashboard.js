@@ -39,7 +39,7 @@
     rank: ['依淨銷售或毛利貢獻排序。「佔比」是佔全部淨銷售的比例，「累計」是從第一名加到這一名的比例；「毛利貢獻」是這一項賺到的毛利（扣退貨），「毛利貢獻率」是佔全部毛利（扣退貨）的比例。', '銷售排名高、但毛利貢獻率明顯低於銷售佔比的，代表賣很多但不太賺錢（價格太低或退貨多）。反過來，毛利貢獻率高於銷售佔比的，是值得多推的對象。'],
     share: ['各區域、商品大類、商品類別佔淨銷售（深色）和扣退貨後毛利（淺色）的比例。', '某一塊的毛利比例明顯低於銷售比例，代表那一塊比較不賺錢。比例和去年差很多時，要看是那一塊成長，還是其他塊衰退。'],
     follow: ['漸漸沒來的客戶：最近一次交易在 3～12 個月前、過去買得多的客戶。滯銷商品：6 個月以上沒有賣出、過去有業績的商品（簡化代碼）。', '客戶請業務主動聯絡；滯銷商品考慮促銷、退回廠商或停止進貨。'],
-    bep: ['損益兩平（BEP）：每個月至少要賣到多少淨銷售，賺的毛利才夠付固定費用（房租、薪資、保險、水電等不論賣多少都要付的錢）。算法：每月固定費用 ÷ 毛利率（扣退貨）。', '這裡假設除了商品成本以外沒有其他「賣越多花越多」的費用；如果有運費、佣金等，實際的損益兩平會更高。安全邊際越低，業績稍微下滑就會虧損。'],
+    bep: ['損益兩平（BEP）：每個月至少要賣到多少淨銷售，賺的毛利才夠付固定費用（房租、薪資、保險、水電等不論賣多少都要付的錢）。算法：每月固定費用 ÷ 毛利率（扣退貨）。', '有年度三大報表時，毛利率改用年報的營業毛利率再扣運費、進口海運（貢獻毛利率）；B 是假設退貨只有 2 成能再賣。安全邊際越低，業績稍微下滑就會虧損。'],
     dso: ['應收帳款天數：客戶平均要多少天才付款。算法：應收帳款餘額 ÷ 近 3 個月淨銷售 × 91 天。', '比給客戶的收款條件（例如月結 60 天）長很多，代表有客戶拖款，資金會被卡住。超過 90 天要特別注意呆帳風險。'],
     custMove: ['新客戶：這段期間第一次跟我們買。可能流失：去年同期有買、這段期間都沒買的客戶。衰退的大客戶：去年同期前 20 大、今年少了 30% 以上。', '可能流失和衰退的大客戶，請業務主動聯絡了解原因。'],
     abc: ['把款號依淨銷售由高到低排，看要幾個款號就能做到 80% 的業績（ABC 分析）；新品是這段期間才第一次賣出的款號。', '少數款號撐起大部分業績時，這些款號要確保不缺貨；很多款號只賣一點點，可以考慮精簡。退貨率高的款號要檢查品質或尺寸。'],
@@ -162,7 +162,9 @@
     // ---------- 損益兩平 ----------
     const meta = S.meta || {};
     const fixed = meta.fixedCost > 0 ? meta.fixedCost : null;
-    const npRate = rate(cur.netProfit, cur.net);
+    // 2026-12-11 使用者要求：有年度三大報表時改用「貢獻毛利率」（營業毛利再扣運費、進口海運），並列出退貨只剩 2 成能再賣的情況
+    const FB = root.Fin && root.Fin.latestBep ? root.Fin.latestBep(S) : null;
+    const npRate = FB ? FB.cmNetA : rate(cur.netProfit, cur.net);
     const months12 = Array.from({ length: 12 }, (_, i) => addM(ref, i - 11));
     const mp = new Map(E.pivot({ rows: ['ym'], cols: null, measures: ['net', 'netProfit'], filter: { ymFrom: months12[0], ymTo: ref } }).rows.map((r) => [E.ymList[r.codes[0]], r.vals[0]]));
     let bepHtml = `<div class="panel-head"><h2>損益兩平（BEP）</h2></div>${help('bep')}
@@ -170,19 +172,22 @@
     if (!fixed) bepHtml += '<p class="missing">缺少：每月固定費用（房租、薪資、勞健保、水電、租車等）。輸入後就會算出每月至少要賣多少。只存在這台裝置，會加密。</p>';
     else if (!(npRate > 0)) bepHtml += '<p class="missing">這段期間的毛利率（扣退貨）不是正數，無法計算損益兩平。</p>';
     else {
-      const bep = fixed / npRate;
+      const bep = fixed / npRate, bepB = FB && FB.cmNetB > 0 ? fixed / FB.cmNetB : null;
+      const rateLbl = FB ? `貢獻毛利率 A（${FB.y} 年報，扣運費、進口海運，退貨 ${Math.round(FB.resell * 100)}% 能再賣）` : '毛利率（扣退貨）';
       const avg = cur.net / Math.max(1, monthsIn.length);
       const safety = (avg - bep) / avg;
       const below = months12.filter((m) => mp.has(m) && mp.get(m)[0] < bep);
       bepHtml += `<div class="kpis two">
-        <div class="kpi"><div class="k">每月損益兩平銷售額</div><div class="v">${fmt.big(bep)}</div><span class="d">= ${fmt.money(fixed)} ÷ 毛利率（扣退貨） ${fmt.pct(npRate)}</span></div>
+        <div class="kpi"><div class="k">每月損益兩平銷售額${FB ? ' A' : ''}</div><div class="v">${fmt.big(bep)}</div><span class="d">= ${fmt.money(fixed)} ÷ ${rateLbl} ${fmt.pct(npRate)}</span></div>
+        ${bepB ? `<div class="kpi"><div class="k">損益兩平 B（退貨只有 ${Math.round(FB.low * 100)}% 能再賣）</div><div class="v est">${fmt.big(bepB)}</div><span class="d">= ${fmt.money(fixed)} ÷ 貢獻毛利率 B ${fmt.pct(FB.cmNetB)}</span></div>` : ''}
         <div class="kpi"><div class="k">安全邊際</div><div class="v ${safety < 0 ? 'neg' : ''}">${fmt.pct(safety)}</div><span class="d">期間平均每月淨銷售 ${fmt.big(avg)}</span></div></div>
+        ${FB ? `<p class="hint">毛利率用「年度三大報表」${FB.y} 年的損益表：營業毛利率 ${fmt.pct(FB.gm)}，再扣運費、進口海運（賣越多花越多）= 貢獻毛利率 ${fmt.pct(FB.cmA)}；這裡和每月淨銷售（扣退貨）比，所以換算成佔淨銷售的 ${fmt.pct(FB.cmNetA)}。B 是推估。詳細在年度三大報表 → 損益表的「損益兩平」。</p>` : '<p class="hint">還沒有年度三大報表，先用銷售資料的毛利率（扣退貨），沒扣運費、進口海運，實際的損益兩平會更高。</p>'}
         <p class="hint">近 12 個月有 <b>${below.length}</b> 個月的淨銷售低於損益兩平${below.length ? '：' + below.map(ymLabel).join('、') : ''}。</p>
         <div class="chart short" id="dbBepChart"></div>`;
       if (safety < 0) alerts.push({ k: 'bepBelow', lv: 'bad', t: `平均每月淨銷售 ${fmt.big(avg)}，低於損益兩平 ${fmt.big(bep)}`, s: '毛利不夠付固定費用：要提高銷售或總毛利率，或降低固定費用。' });
       else if (safety < 0.1) alerts.push({ k: 'bepThin', lv: 'warn', t: `安全邊際只有 ${fmt.pct(safety)}`, s: '業績再掉一點就會虧損。' });
       if (below.length >= 3) alerts.push({ k: 'bepMonths', lv: 'warn', t: `近 12 個月有 ${below.length} 個月低於損益兩平`, s: '看這些月份是淡季還是特殊原因。' });
-      ctx.after.push(() => Charts.render($('#dbBepChart'), { type: 'combo', labels: months12.map(ymLabel), series: [{ name: '淨銷售', kind: 'bar', cls: 'total', values: months12.map((m) => (mp.get(m) || [0])[0]) }, { name: '損益兩平', kind: 'line', dash: true, cls: 'c1', values: months12.map(() => bep) }], fmt: fmt.money, axisFmt: fmt.axis }));
+      ctx.after.push(() => Charts.render($('#dbBepChart'), { type: 'combo', labels: months12.map(ymLabel), series: [{ name: '淨銷售', kind: 'bar', cls: 'total', values: months12.map((m) => (mp.get(m) || [0])[0]) }, { name: FB ? '損益兩平 A' : '損益兩平', kind: 'line', dash: true, cls: 'c1', values: months12.map(() => bep) }, ...(bepB ? [{ name: '損益兩平 B', kind: 'line', dash: true, cls: 'c5', values: months12.map(() => bepB) }] : [])], fmt: fmt.money, axisFmt: fmt.axis }));
     }
     $('#dbBep').innerHTML = bepHtml;
 

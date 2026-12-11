@@ -482,6 +482,8 @@ async def reps_page(pg, d):
     r = await pg.evaluate('window.__reps')
     cols = await pg.evaluate("[...new Set(window.__reps.rows.map(x => window.__colorOf('rep', x.rep)))].length + '/' + window.__reps.rows.length")
     ok(cols.split('/')[0] == cols.split('/')[1], f'每位業務一個不同的顏色（{cols}）')
+    ok(all(x['custs'] == 0 or abs(x['perCust'] - x['net'] / x['custs']) < 0.01 for x in r['rows']) and await pg.locator('#rsPerCust .hb-row').count() > 0 and r.get('coPer', 0) > 0,
+       '業務：每客戶業績量 = 淨銷售 ÷ 客戶數，有長條圖和全公司平均')
     ok(r['mode'] == 'all' and abs(sum(x['net'] for x in r['rows']) - d['cur']['net']) < 0.01, f"業務：每位業務的淨銷售加起來 {sum(x['net'] for x in r['rows']):.0f} = 全公司 {d['cur']['net']:.0f}（{len(r['rows'])} 位）")
     ok(await pg.locator('#rsMonthChart svg').count() == 1 and await pg.locator('#rsYears table').count() == 1, '業務：每月曲線、每年表')
     one = r['rows'][0]
@@ -1400,6 +1402,10 @@ async def demo_mode(b):
     f113 = next((x for x in await pg.evaluate('window.__fin') if x['y'] == 113), None)
     ok(f113 and f113['rev'] == 10000 and abs(f113['gross'] - 1319) < 0.01 and abs(f113['net'] - 419) < 0.01 and await pg.evaluate(VAULT_CT) == before,
        f'損益表：營業收入 = 應收合計、折讓 = 折率＋補價＋尾數、成本 = 收入 × 成本率、退貨成本 × 0.8、淨利 = 毛利 − 費用（{f113}）')
+    b = f113['bep']
+    ok(b and abs(b['vc'] - 200) < 0.01 and abs(b['fixed'] - 700) < 0.01 and abs(b['cmA'] - 0.1119) < 1e-6 and abs(b['extraLow'] - 234) < 0.01 and abs(b['cmB'] - 0.0885) < 1e-6 and abs(b['bepA'] - 700 / 0.1119) < 0.01,
+       f'損益兩平：運費（各家貨運加總）、進口海運算變動成本，固定費用 = 營業費用 − 變動，B 欄退貨只有 2 成能再賣（{b}）')
+    ok('貢獻毛利率 B' in await pg.text_content('#fnBep') and await pg.locator('#fnBep tr').count() >= 12, '損益表下面有損益兩平表（A、B 兩種退貨假設）')
     ok(await pg.locator('#view-fin td.est').count() >= 3 and '費用未記錄' not in await pg.text_content('#view-fin tbody tr.tot:last-child'), '損益表：紅字推估（成本、退貨成本、Excel 紅字的薪資）')
     ok('依單號月份' in await pg.text_content('#view-fin') and await pg.evaluate("(() => { const y = Fin.salesByYear(window.__app.E); const k = Object.keys(y); return k.length > 0 && k.every((x) => y[x].rate > 0 && y[x].rate < 1); })()"), '年度三大報表：銷售資料的對照和成本率一律依單號月份')
     ok('銷售資料的退貨金額' in await pg.text_content('#view-fin') and f113.get('salesRet') is not None, '損益表：銷售資料的退貨金額和應收帳款的退貨並排對照')

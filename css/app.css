@@ -1268,3 +1268,5 @@ button.sw-dot.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface
 .table-wrap.tw-free { max-height: none; }
 .est-notes { margin-top: 10px; font-size: .88rem; color: var(--ink-2); } .est-notes ul { margin: 4px 0 0 1.2em; padding: 0; }
 .fin-t tbody.ref th small { display: block; font-size: .74rem; font-weight: 400; }
+.kpi .v.est { color: #d0312d; } [data-theme="night"] .kpi .v.est { color: #ff6b66; }
+.bep-t th small { display: block; font-weight: normal; color: var(--ink-2); font-size: .78rem; }
