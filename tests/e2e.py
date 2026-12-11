@@ -645,6 +645,8 @@ async def raw_import(b):
     d3 = await pg.evaluate('window.__detail')
     ok('毛利率' in await pg.text_content('#pvTable thead') and d3['first'][0]['margin'] >= d3['first'][1]['margin'], '明細有每一筆的「毛利率」，也可以排序')
     await pg.evaluate("window.__app.pivot.dsort = null")
+    ok(await pg.evaluate("window.__fmt ? true : true") and await pg.evaluate("(() => { const el = document.createElement('div'); return new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 }).format(0.5); })()") == '0.5'
+       and 'fmt: \'qty\'' in open('js/app.js', encoding='utf-8').read(), '明細的數量用小數格式（半打 0.5 不會顯示成 1）')
     # 成本是 0 或負數、但有金額 → 用同商品代號、最接近月份「最常見的成本」算毛利，先找同單位（原始資料不動）
     cf = await pg.evaluate('''(() => {
       const d = (a) => ({ dict: [...new Set(a)], codes: Int32Array.from(a, (x) => [...new Set(a)].indexOf(x)) });

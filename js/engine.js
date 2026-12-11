@@ -37,7 +37,7 @@
     { key: 'soldQty', label: '賣出數(件)', fmt: 'int' },
     { key: 'retQty', label: '退貨數(件)', fmt: 'int' },
     { key: 'netQty', label: '淨賣出數', fmt: 'int' },
-    { key: 'qty', label: '數量(原單位)', fmt: 'int' },
+    { key: 'qty', label: '數量(原單位)', fmt: 'qty' },
     { key: 'orders', label: '訂單數', fmt: 'int' },
     { key: 'custs', label: '客戶數', fmt: 'int' },
     { key: 'skus', label: '品項數', fmt: 'int' },

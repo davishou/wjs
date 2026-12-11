@@ -12,11 +12,13 @@
   // ---------- 數字格式 ----------
   const nf0 = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 0 });
   const nf1 = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 1 });
+  const nfq = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 });
   const nf2 = new Intl.NumberFormat('zh-TW', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
   const fmt = {
     money: (v) => v == null ? '—' : nf0.format(Math.round(v)),
     money2: (v) => v == null ? '—' : nf2.format(v),
     int: (v) => v == null ? '—' : nf0.format(v),
+    qty: (v) => v == null ? '—' : nfq.format(v), // 數量：半打（0.5）等小數要照實顯示（2026-12-11 使用者發現 0.5 被顯示成 1）
     pct: (v) => v == null || !isFinite(v) ? '—' : nf1.format(v * 100) + '%',
     big: (v) => {
       if (v == null) return '—';
@@ -902,7 +904,7 @@
     { key: 'date', label: '實際日期', fmtFn: (v) => (v ? `${Math.floor(v / 10000)}/${String(Math.floor(v / 100) % 100).padStart(2, '0')}/${String(v % 100).padStart(2, '0')}` : '') },
     { key: 'cust', label: '客戶代號' }, { key: 'cname', label: '客戶名' }, { key: 'region', label: '區域' }, { key: 'rep', label: '業務員' },
     { key: 'cat', label: '類別' }, { key: 'sku', label: '商品代號' }, { key: 'color', label: '顏色' },
-    { key: 'qty', label: '數量', n: 1, fmt: 'int' }, { key: 'unit', label: '單位' }, { key: 'sold', label: '賣出數', n: 1, fmt: 'int' },
+    { key: 'qty', label: '數量', n: 1, fmt: 'qty' }, { key: 'unit', label: '單位' }, { key: 'sold', label: '賣出數', n: 1, fmt: 'qty' },
     { key: 'cost', label: '單價（成本）', n: 1, fmt: 'money2' }, { key: 'costFix', label: '補的成本', n: 1, render: (r) => (r.costFix == null ? '' : `<span class="est" title="${esc(r.costFixSrc)}">${fmt.money2(r.costFix)}</span><small class="muted cf-src">${esc(r.costFixSrc)}</small>`) },
     { key: 'price', label: '售價', n: 1, fmt: 'money2' },
     { key: 'amt', label: '金額', n: 1, fmt: 'money' }, { key: 'profit', label: '毛利', n: 1, fmt: 'money' },
