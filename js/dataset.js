@@ -403,37 +403,52 @@
     const style = new Int32Array(n), size = new Int32Array(n);
     for (let r = 0; r < n; r++) { style[r] = stOf[sC[r]]; size[r] = szOf[sC[r]]; }
     ds.str.style = { dict: stD.list, codes: style };
-    // 成本是 0 或負數、但有金額的那一筆（2026-12-11 使用者要求，方案 A）：毛利改用「同一個商品代號、時間最接近的月份」的平均成本來算
-    //   （成本會隨通膨慢慢漲，所以要用同期間的）；找不到同商品代號就用同款號；都沒有就照原本的。原始資料（raw.num.cost）不動，補的成本放 num.costFix（沒補是 NaN）。
-    const costFix = new Float64Array(n).fill(NaN);
+    // 成本是 0 或負數、但有金額的那一筆（2026-12-11 使用者要求，方案 A）：毛利改用「同一個商品代號、時間最接近的月份」的成本來算
+    //   （成本會隨通膨慢慢漲，所以要用同期間的）。原始資料（raw.num.cost）不動，補的成本放 num.costFix（沒補是 NaN）。
+    //   2026-12-11 第二次（使用者：6863 成本應該是 1020，卻補成 1151.88）：不再用平均（件、打混在一起或有特殊價會被拉偏），
+    //   改用那個月「最常出現的成本」（依數量），而且先找同單位（件找件、打找打）。找的順序：同商品代號同單位 → 同商品代號另一個單位（件×12＝打）→ 同款號同單位 → 同款號另一個單位；都沒有照原本的。
+    const costFix = new Float64Array(n).fill(NaN), costFixHow = new Int8Array(n).fill(-1), costFixYm = new Int32Array(n);
     {
       const per = (u) => (u === 2 ? 12 : u === 1 ? 1 : 0);
       const mi = (v) => Math.floor(v / 100) * 12 + (v % 100);
-      const acc = [new Map(), new Map()]; // [商品代號, 款號] → Map(月 → [成本×件數, 件數])
+      // acc[層][單位] : 商品代號或款號 → Map(月 → Map(成本 → 數量))
+      const acc = [[null, new Map(), new Map()], [null, new Map(), new Map()]];
       let bad = 0;
       for (let r = 0; r < n; r++) {
-        const k = per(unitn[r]); if (!k || !(price[r] > 0)) continue;
+        const u = unitn[r]; if (!per(u) || !(price[r] > 0)) continue;
         if (cost[r] > 0) {
-          const w = Math.abs(qty[r] * k) || 1, pp = cost[r] / k, m = mi(ym[r]);
-          [sC[r], style[r]].forEach((key, j) => { let a = acc[j].get(key); if (!a) acc[j].set(key, (a = new Map())); const x = a.get(m); if (x) { x[0] += pp * w; x[1] += w; } else a.set(m, [pp * w, w]); });
+          const w = Math.abs(qty[r]) || 1, m = mi(ym[r]), c = Math.round(cost[r] * 100) / 100;
+          [sC[r], style[r]].forEach((key, j) => {
+            const A = acc[j][u]; let a = A.get(key); if (!a) A.set(key, (a = new Map()));
+            let x = a.get(m); if (!x) a.set(m, (x = new Map())); x.set(c, (x.get(c) || 0) + w);
+          });
         } else if (amt[r]) bad++;
       }
-      let fixed = 0, bySty = 0, miss = 0;
+      const cnt = [0, 0, 0, 0];
+      let fixed = 0, miss = 0;
       if (bad) {
-        const lists = acc.map((A) => { const L = new Map(); A.forEach((a, key) => L.set(key, [...a.entries()].map(([m, [t, w]]) => [m, t / w]).sort((x, y) => x[0] - y[0]))); return L; });
-        const near = (L, m) => { if (!L || !L.length) return null; let best = L[0]; for (const e of L) if (Math.abs(e[0] - m) < Math.abs(best[0] - m)) best = e; return best[1]; };
+        const near = (a, m) => { // 最接近的月份裡，數量最多的那個成本
+          if (!a) return null; let bm = null;
+          for (const mm of a.keys()) if (bm == null || Math.abs(mm - m) < Math.abs(bm - m) || (Math.abs(mm - m) === Math.abs(bm - m) && mm < bm)) bm = mm;
+          if (bm == null) return null;
+          let bc = null, bw = -1; for (const [c, w] of a.get(bm)) if (w > bw || (w === bw && c < bc)) { bc = c; bw = w; }
+          return [bc, bm];
+        };
         for (let r = 0; r < n; r++) {
-          const k = per(unitn[r]); if (!k || !(price[r] > 0) || cost[r] > 0 || !amt[r]) continue;
-          const m = mi(ym[r]);
-          let pp = near(lists[0].get(sC[r]), m), how = 0;
-          if (pp == null) { pp = near(lists[1].get(style[r]), m); how = 1; }
-          if (pp == null) { miss++; continue; }
-          costFix[r] = pp * k; fixed++; if (how) bySty++;
+          const u = unitn[r], k = per(u); if (!k || !(price[r] > 0) || cost[r] > 0 || !amt[r]) continue;
+          const m = mi(ym[r]), o = u === 1 ? 2 : 1;
+          const tries = [[0, u, sC[r]], [0, o, sC[r]], [1, u, style[r]], [1, o, style[r]]];
+          let hit = null, how = -1;
+          for (let t = 0; t < 4 && !hit; t++) { const [j, uu, key] = tries[t]; const h = near(acc[j][uu].get(key), m); if (h) { hit = [h[0] * k / per(uu), h[1]]; how = t; } }
+          if (!hit) { miss++; continue; }
+          costFix[r] = hit[0]; costFixHow[r] = how; costFixYm[r] = Math.floor((hit[1] - 1) / 12) * 100 + ((hit[1] - 1) % 12) + 1;
+          fixed++; cnt[how]++;
           profit[r] = amt[r] * (1 - costFix[r] / price[r]);
         }
       }
-      ds.costFix = { bad, fixed, bySty, miss };
+      ds.costFix = { bad, fixed, bySty: cnt[2] + cnt[3], otherUnit: cnt[1] + cnt[3], miss };
     }
+    ds.num.costFixHow = costFixHow; ds.num.costFixYm = costFixYm;
     ds.num.costFix = costFix;
     ds.str.size = { dict: szD.list.map((x) => x || '（無尺寸）'), codes: size, rank: szD.list.map(sizeRank) };
     // 商品類別：有分類表時顯示「代碼 名稱」，並加上大類（男／女／童／配件）

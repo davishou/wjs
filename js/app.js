@@ -903,7 +903,7 @@
     { key: 'cust', label: '客戶代號' }, { key: 'cname', label: '客戶名' }, { key: 'region', label: '區域' }, { key: 'rep', label: '業務員' },
     { key: 'cat', label: '類別' }, { key: 'sku', label: '商品代號' }, { key: 'color', label: '顏色' },
     { key: 'qty', label: '數量', n: 1, fmt: 'int' }, { key: 'unit', label: '單位' }, { key: 'sold', label: '賣出數', n: 1, fmt: 'int' },
-    { key: 'cost', label: '單價（成本）', n: 1, fmt: 'money2' }, { key: 'costFix', label: '補的成本', n: 1, render: (r) => (r.costFix == null ? '' : `<span class="est">${fmt.money2(r.costFix)}</span>`) },
+    { key: 'cost', label: '單價（成本）', n: 1, fmt: 'money2' }, { key: 'costFix', label: '補的成本', n: 1, render: (r) => (r.costFix == null ? '' : `<span class="est" title="${esc(r.costFixSrc)}">${fmt.money2(r.costFix)}</span><small class="muted cf-src">${esc(r.costFixSrc)}</small>`) },
     { key: 'price', label: '售價', n: 1, fmt: 'money2' },
     { key: 'amt', label: '金額', n: 1, fmt: 'money' }, { key: 'profit', label: '毛利', n: 1, fmt: 'money' },
     { key: 'margin', label: '毛利率', n: 1, fmt: 'pct' },
@@ -913,7 +913,10 @@
     for (const c of DETAIL_COLS) {
       const k = c.key;
       if (k === 'src') o.src = ds.src[i] ? '退貨' : '進貨';
-      else if (k === 'costFix') { const v = ds.num.costFix ? ds.num.costFix[i] : NaN; o.costFix = Number.isNaN(v) ? null : v; }
+      else if (k === 'costFix') {
+        const v = ds.num.costFix ? ds.num.costFix[i] : NaN; o.costFix = Number.isNaN(v) ? null : v;
+        if (o.costFix != null) { const h = ds.num.costFixHow[i]; o.costFixSrc = `${ymLabel(ds.num.costFixYm[i])} ${h >= 2 ? '同款號' : '同商品代號'}${h % 2 ? '（另一個單位換算）' : ''}最常見的成本`; }
+      }
       else if (k === 'margin') o.margin = ds.num.amt[i] ? ds.num.profit[i] / ds.num.amt[i] : null;
       else if (ds.str[k]) o[k] = ds.str[k].dict[ds.str[k].codes[i]];
       else if (c.fmtFn) o[k] = c.fmtFn(ds.num[k] ? ds.num[k][i] : 0);
