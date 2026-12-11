@@ -1430,6 +1430,12 @@ async def demo_mode(b):
     ok('113、114' in await pg.text_content('#dlg'), '匯入年報：讀到年報表、應收帳款總表、費用')
     await pg.click('#dlgOk'); await pg.wait_for_timeout(600)
     f113 = next((x for x in await pg.evaluate('window.__fin') if x['y'] == 113), None)
+    sr = await pg.evaluate("Fin.salesByYear(window.__app.E)[113].rate")
+    ok(f113 and abs(f113['rate'] - sr) < 1e-12 and abs(f113['gross'] - (10000 - 500 - 10000 * sr + sr * 500 * 0.8 - 693)) < 0.01 and '跟著銷售資料' in await pg.text_content('#view-fin'),
+       f'損益表：成本率預設一直跟著銷售資料（不是年報 Excel 的 78%）{f113} {sr}')
+    await pg.fill('#view-fin input[data-rate="113"]', '78'); await pg.locator('#view-fin input[data-rate="113"]').dispatch_event('change'); await pg.wait_for_timeout(400)
+    ok(await pg.locator('#view-fin button[data-use="113"]').count() == 1, '自己設定成本率後，出現「改回跟著銷售資料」')
+    f113 = next((x for x in await pg.evaluate('window.__fin') if x['y'] == 113), None)
     ok(f113 and f113['rev'] == 10000 and abs(f113['gross'] - 1319) < 0.01 and abs(f113['net'] - 419) < 0.01 and await pg.evaluate(VAULT_CT) == before,
        f'損益表：營業收入 = 應收合計、折讓 = 折率＋補價＋尾數、成本 = 收入 × 成本率、退貨成本 × 0.8、淨利 = 毛利 − 費用（{f113}）')
     b = f113['bep']
@@ -1442,6 +1448,10 @@ async def demo_mode(b):
     await pg.fill('#view-fin input[data-rate="113"]', '70'); await pg.locator('#view-fin input[data-rate="113"]').dispatch_event('change'); await pg.wait_for_timeout(400)
     f113 = next((x for x in await pg.evaluate('window.__fin') if x['y'] == 113), None)
     ok(abs(f113['rate'] - 0.7) < 1e-9 and abs(f113['gross'] - (10000 - 500 - 7000 + 280 - 693)) < 0.01, '損益表：成本率可以自己改')
+    await pg.click('#view-fin button[data-use="113"]'); await pg.wait_for_timeout(400)
+    f113b = next((x for x in await pg.evaluate('window.__fin') if x['y'] == 113), None)
+    ok(abs(f113b['rate'] - sr) < 1e-12, '按「改回跟著銷售資料」→ 成本率回到銷售資料算的')
+    await pg.fill('#view-fin input[data-rate="113"]', '70'); await pg.locator('#view-fin input[data-rate="113"]').dispatch_event('change'); await pg.wait_for_timeout(400)
     await pg.fill('#view-fin input[data-bad="113"]', '50'); await pg.locator('#view-fin input[data-bad="113"]').dispatch_event('change'); await pg.wait_for_timeout(400)
     await pg.fill('#fnResell', '100'); await pg.locator('#fnResell').dispatch_event('change'); await pg.wait_for_timeout(400)
     f113 = next((x for x in await pg.evaluate('window.__fin') if x['y'] == 113), None)

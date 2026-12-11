@@ -71,12 +71,12 @@
     if (T) { r.rev = T.ar; r.ret = T.ret; r.disc = T.disc + T.bu + T.other; r.src = A.src; r.partial = A.partial; r.months = A.months || 12; r.tax = T.tax; r.other = T.other; r.paid = T.paid; r.adj = T.adj; }
     else if (items) { r.rev = (it('營業收入') || {}).v ?? null; r.ret = (it('退貨') || {}).v ?? null; r.disc = (it('銷貨折讓') || {}).v ?? null; r.src = '年報 Excel（年報表）'; ['rev', 'ret', 'disc'].forEach((k, i) => { const x = it(['營業收入', '退貨', '銷貨折讓'][i]); if (x && x.est) r.est[k] = true; }); }
     if (r.rev == null) return null;
-    // 成本率：自己改的 > Excel 營業成本那列右邊的比率 > 銷售資料算的
+    // 成本率（2026-12-11 使用者要求）：自己設定的 > 銷售資料算的（預設，一直跟著銷售資料，補過的成本也會跟著變）> Excel 營業成本那列右邊的比率（只有銷售資料沒有那一年才用）
     const xc = it('營業成本'), xr = xc && xc.rate != null && xc.rate > 0 && xc.rate < 1.5 ? xc.rate : (xc && xc.v && r.rev ? xc.v / r.rev : null);
     const sr = SY[y] && SY[y].rate;
     const own = F.rate && F.rate[y];
-    r.rate = own ?? xr ?? sr ?? null;
-    r.rateSrc = own != null ? '自己設定' : xr != null ? '年報 Excel' : sr != null ? '銷售資料' : '';
+    r.rate = own ?? sr ?? xr ?? null;
+    r.rateSrc = own != null ? '自己設定' : sr != null ? '跟著銷售資料' : xr != null ? '年報 Excel（沒有銷售資料）' : '';
     r.rateX = xr; r.rateS = sr;
     r.resell = F.resell != null ? F.resell : RESELL;
     if (r.rate != null) {
@@ -188,22 +188,22 @@
         <tr><th>實收金額</th>${P.map((r) => `<td class="n">${money(r.paid)}</td>`).join('')}</tr></tbody></table></div>
         <p class="hint">營業收入、退貨、銷貨折讓來自應收帳款總表（各業務、各區合計）；尾數併入銷貨折讓。銷售資料的銷貨金額、退貨金額只是對照，和應收帳款差超過 1% 標黃，可能是漏登、重複，或退貨算在不同月份。</p>
         <div class="est-notes"><b class="est-key">紅字是推估，怎麼估的：</b><ul>
-          <li>營業成本 = 營業收入 × 成本率（每年用哪個成本率寫在下面「營業成本率」）。</li>
+          <li>營業成本 = 營業收入 × 成本率（預設跟著銷售資料；每年用哪個寫在下面「營業成本率」）。</li>
           <li>退貨成本 = 成本率 × 退貨 × 能再賣的比例 ${fmt.pct(P[0] ? P[0].resell : RESELL)}（退回的貨大約這麼多能再賣，推估）。</li>
           <li>年報 Excel 裡紅字的數字（例如還沒確定的薪資）照 Excel 標紅。</li></ul></div></div>
       ${bepPanel(X, P)}
-      <div class="panel"><div class="panel-head"><h2>營業成本率、退貨、呆帳</h2></div><p class="hint">成本率可以用銷售資料算出來的（${esc(basis)}，和應收帳款總表同一個基準；每一筆出貨的成本加總 ÷ 銷貨金額），或自己打。呆帳損失只填「確定收不回來」的金額，會放進營業費用。</p>
+      <div class="panel"><div class="panel-head"><h2>營業成本率、退貨、呆帳</h2></div><p class="hint">成本率預設一直跟著銷售資料算（${esc(basis)}，和應收帳款總表同一個基準；每一筆出貨的成本加總 ÷ 銷貨金額，成本是 0 或負數的已經補上），重新匯入資料會自動更新。要用別的數字就在「自己設定」打，清空就回到跟著銷售資料。年報 Excel 的成本率只當對照（那一年沒有銷售資料才用）。呆帳損失只填「確定收不回來」的金額，會放進營業費用。</p>
         <div class="toolbar"><label class="inline">退貨能再賣的比例 <input class="num-in" type="number" min="0" max="100" step="1" id="fnResell" value="${Math.round((P[0] ? P[0].resell : RESELL) * 100)}"> %</label><span class="muted">（推估；退貨成本 = 成本率 × 退貨 × 這個比例）</span></div>
-        <div class="table-wrap tw-free"><table class="dt fin-t"><thead><tr><th>年</th><th class="n">年報 Excel</th><th class="n">銷售資料算的</th><th class="n">現在用</th><th>自己設定成本率（%）</th><th>呆帳損失</th></tr></thead><tbody>
-        ${P.map((r) => `<tr><td>${r.y}</td><td class="n">${r.rateX == null ? '—' : fmt.pct(r.rateX)}</td><td class="n">${r.rateS == null ? '—' : fmt.pct(r.rateS)}${r.rateS != null ? ` <button class="btn sm" data-use="${r.y}">用這個</button>` : ''}</td><td class="n"><b>${r.rate == null ? '—' : fmt.pct(r.rate)}</b><small>${esc(r.rateSrc)}</small></td>
-          <td><input class="num-in" type="number" step="0.01" min="0" max="150" data-rate="${r.y}" value="${fin(S).rate && fin(S).rate[r.y] != null ? +(fin(S).rate[r.y] * 100).toFixed(2) : ''}" placeholder="空白＝自動"></td>
+        <div class="table-wrap tw-free"><table class="dt fin-t"><thead><tr><th>年</th><th class="n">年報 Excel（對照）</th><th class="n">銷售資料算的</th><th class="n">現在用</th><th>自己設定成本率（%）</th><th>呆帳損失</th></tr></thead><tbody>
+        ${P.map((r) => `<tr><td>${r.y}</td><td class="n">${r.rateX == null ? '—' : fmt.pct(r.rateX)}</td><td class="n">${r.rateS == null ? '—' : fmt.pct(r.rateS)}${r.rateSrc === '自己設定' && r.rateS != null ? ` <button class="btn sm" data-use="${r.y}">改回跟著銷售資料</button>` : ''}</td><td class="n"><b>${r.rate == null ? '—' : fmt.pct(r.rate)}</b><small>${esc(r.rateSrc)}</small></td>
+          <td><input class="num-in" type="number" step="0.01" min="0" max="150" data-rate="${r.y}" value="${fin(S).rate && fin(S).rate[r.y] != null ? +(fin(S).rate[r.y] * 100).toFixed(2) : ''}" placeholder="空白＝跟著銷售資料"></td>
           <td><input class="num-in" type="number" step="1" min="0" data-bad="${r.y}" value="${fin(S).bad && fin(S).bad[r.y] ? fin(S).bad[r.y] : ''}" placeholder="沒有"></td></tr>`).join('')}</tbody></table></div></div>`
         : '<div class="panel"><p class="empty">還沒有年報資料。按上面的「匯入年報 Excel」，或在「應收實收帳款」登記收款。</p></div>');
     bindImport(X);
     el.onclick = async (e) => {
       const b = e.target.closest('[data-use]'); if (!b) return;
       const y = +b.dataset.use, r = P.find((x) => x.y === y);
-      await saveRate(X, y, r.rateS); X.toast(`${y} 年改用銷售資料算的成本率`); renderPL(X);
+      void r; await saveRate(X, y, null); X.toast(`${y} 年改回跟著銷售資料的成本率`); renderPL(X);
     };
     el.onchange = async (e) => {
       if (e.target.id === 'fnResell') { const v = +e.target.value; if (isFinite(v) && v >= 0 && v <= 100) { await X.saveMetaLight({ fin: { ...fin(S), resell: v / 100 } }); X.toast('已儲存'); renderPL(X); } return; }
