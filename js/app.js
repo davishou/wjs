@@ -875,14 +875,29 @@
 
   // 搜尋（2026-12-15 使用者：依區域分組時打 6863 找不到）：找每一筆資料的商品代號、款號、客戶、廠商、類別、單號。全形數字也認得
   const pivotQ = () => $('#pvSearch').value.normalize('NFKC').trim().toLowerCase();
-  function searchIdx(E, idx, q) {
-    const ds = E.ds, hit = ['ord', 'cust', 'cname', 'sku', 'style', 'cat', 'vend'].filter((k) => ds.str[k]).map((k) => [ds.str[k].codes, ds.str[k].dict.map((s) => String(s).normalize('NFKC').toLowerCase().includes(q))]);
-    return idx.filter((i) => hit.some(([c, h]) => h[c[i]]));
+  // 一層一層找，前面找到就不再往後（2026-12-15：7600 不可以連單號裡剛好有 7600 的單都算進來）：
+  //   exact 款號或商品代號完全一樣 → product 商品代號有這幾個字 → name 客戶、廠商、類別 → ord 單號
+  const SEARCH = [['exact', ['style', 'sku'], (x, q) => x === q], ['product', ['sku'], (x, q) => x.includes(q)], ['name', ['cust', 'cname', 'ck', 'vend', 'cat'], (x, q) => x.includes(q)], ['ord', ['ord'], (x, q) => x.includes(q)]];
+  function searchIdx(E, idx, q, kinds) {
+    const ds = E.ds;
+    for (const [kind, keys, test] of SEARCH) {
+      if (kinds && !kinds.includes(kind)) continue;
+      const hit = keys.filter((k) => ds.str[k]).map((k) => [ds.str[k].codes, ds.str[k].dict.map((x) => test(String(x).normalize('NFKC').toLowerCase(), q))]).filter(([, h]) => h.some(Boolean));
+      if (!hit.length) continue;
+      const out = idx.filter((i) => hit.some(([c, h]) => h[c[i]]));
+      if (out.length) return { idx: out, kind };
+    }
+    return { idx: idx.subarray(0, 0), kind: '' };
+  }
+  function searchNote(E, q, kind) {
+    if (kind !== 'exact') return { product: `只算商品代號有「${q}」的資料。`, name: `只算客戶、廠商或類別有「${q}」的資料。`, ord: `只算單號有「${q}」的資料。` }[kind];
+    const more = E.ds.str.style.dict.filter((x) => { const t = String(x).normalize('NFKC').toLowerCase(); return t !== q && t.includes(q); });
+    return `只算商品「${q}」的資料。` + (more.length ? `另外有 ${more.length} 個款號也有這幾個字（${more.slice(0, 5).join('、')}${more.length > 5 ? '…' : ''}），沒有算進來。` : '');
   }
   // 找不到時說明原因：是被篩選／期間／資料來源擋住，還是真的沒有
   function pivotEmpty(q) {
     if (!q) return '沒有符合條件的資料，試著放寬篩選或期間。';
-    const n = searchIdx(pivotE(), pivotE().select({}), q).length;
+    const n = searchIdx(pivotE(), pivotE().select({}), q).idx.length;
     return n ? `「${esc(q)}」有 ${nf0.format(n)} 筆資料，但被目前的篩選、期間、資料來源或分組擋住了。<br><button class="btn" id="pvLoose">清掉篩選和期間，再找一次</button>` : `所有資料裡都沒有「${esc(q)}」（找過商品代號、款號、客戶、廠商、類別、單號）。`;
   }
   function bindLoose() {
@@ -907,13 +922,18 @@
     const q = pivotQ();
     let rows = res.rows;
     if (q) {
-      rows = rows.filter((r) => r.labels.some((l) => String(l).normalize('NFKC').toLowerCase().includes(q)));
-      if (!rows.length) { // 分組的名稱裡沒有 → 改找每一筆資料，只用找到的重新加總
-        const idx = searchIdx(E, E.select(pivotFilter()), q);
-        if (idx.length) {
-          res = lastPivot = E.pivot({ rows: p.rows, cols: p.col, measures: p.measures, rowsIdx: idx, na: pivotScope().na }); rows = res.rows;
-          $('#pvNote').textContent = `只算「${q}」的資料（商品代號、款號、客戶、廠商、類別或單號裡有這幾個字）。` + pivotNote();
-        }
+      const low = (l) => String(l).normalize('NFKC').toLowerCase(), all = E.select(pivotFilter());
+      const named = rows.filter((r) => r.labels.some((l) => low(l).includes(q)));
+      let f = named.some((r) => r.labels.some((l) => low(l) === q)) && !p.rows.some((k) => ['style', 'sku', 'sku2'].includes(k)) ? null : searchIdx(E, all, q, ['exact']); // 打完整的款號 → 就是找那個商品
+      if ((!f || !f.idx.length) && !named.length) f = searchIdx(E, all, q);
+      rows = named;
+      if (f && f.idx.length) { // 只用找到的每一筆重新加總
+        const run = (dims) => E.pivot({ rows: dims, cols: p.col, measures: p.measures, rowsIdx: f.idx, na: pivotScope().na });
+        // 找的是商品、分組裡卻沒有商品 → 自動多一欄「商品代號」（2026-12-15 使用者要求；只影響這次顯示，不改左邊的設定）
+        const add = /exact|product/.test(f.kind) && !p.rows.some((k) => ['style', 'sku', 'sku2'].includes(k));
+        try { res = run(add ? [...p.rows, 'sku'] : p.rows); } catch (err) { if (err.message !== 'TOO_BIG') throw err; res = run(p.rows); }
+        lastPivot = res; rows = res.rows;
+        $('#pvNote').textContent = searchNote(E, q, f.kind) + pivotNote();
       }
     }
     let usedCols = res.usedCols || [0];
@@ -1031,7 +1051,7 @@
     const XE = pivotE(), cols = detailCols();
     let idx = XE.select(pivotFilter());
     const q = pivotQ();
-    if (q) idx = searchIdx(XE, idx, q);
+    if (q) { const f = searchIdx(XE, idx, q); idx = f.idx; if (idx.length) $('#pvNote').textContent = searchNote(XE, q, f.kind) + pivotNote(); }
     // 點表頭排序（2026-12-11 使用者要求：明細要能依單價等欄位排序）；排的是全部符合的明細，不只畫面上的
     const so = S.pivot.dsort;
     if (so && cols.some((c) => c.key === so.key)) {
