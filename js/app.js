@@ -77,7 +77,7 @@
   }
 
   // ---------- 導覽 ----------
-  const VIEWS = ['home', 'overview', 'board', 'dashboard', 'compare', 'reps', 'customers', 'products', 'recv', 'recvA', 'buy', 'buyV', 'buyP', 'buyO', 'report', 'pivot', 'data', ...Plans.VIEWS];
+  const VIEWS = ['home', 'overview', 'board', 'dashboard', 'compare', 'reps', 'customers', 'products', 'recv', 'recvA', 'buy', 'buyV', 'buyP', 'buyO', 'report', 'data', ...Plans.VIEWS];
   // 兩個「應用」分開（2026-11-11 使用者要求，像 Odoo 的首頁）：銷售分析（藍）、應收實收帳款（黃）。
   // 首頁、資料與設定兩邊共用，沿用目前所在的應用；其他頁面決定是哪一個應用。左側選單只顯示目前應用的頁面。
   const AR_VIEWS = ['recv', 'recvA'];
@@ -101,7 +101,7 @@
   function go(view, { boot = false } = {}) {
     if (!VIEWS.includes(view)) view = 'home';
     // 還沒有資料：首頁可以開（2026-11-17 使用者在新電腦按「所有功能」以為壞了）；其他頁面帶到資料與設定，並說明原因。剛打開網站時直接到資料與設定
-    if (!S.E && view !== 'data' && (boot || (view !== 'home' && !Plans.appOf(view)))) { // 規劃中的功能沒有資料也能看
+    if (!S.E && view !== 'data' && (boot || (view !== 'home' && (view === 'pivot' || !Plans.appOf(view))))) { // 規劃中的功能沒有資料也能看
       if (!boot && view !== 'home') toast('這台裝置還沒有資料。請先在「更新資料」匯入（電腦），或開啟資料包（手機）；想先看看畫面可以按「看示範資料」', 6000);
       view = 'data';
     }
@@ -121,6 +121,7 @@
   }
   function renderView() {
     if (S.view === 'home') { renderHome(); return; }
+    if (S.view === 'pivot') { if (S.E) renderPivot(); else renderData(); return; } // 樞紐分析：主選單的玫瑰金方塊（2026-12-15 從銷售分析拉出來）
     if (Plans.appOf(S.view)) { // 庫存系統、客戶管理、規劃中的功能
       $$('.plan-view').forEach((s) => { if (s.id !== 'view-' + S.view) s.innerHTML = ''; }); // 同一套 id 只留一份
       if (/^inv/.test(S.view) && S.view !== 'invIdea') Inv.render(invCtx(), S.view);
@@ -131,7 +132,7 @@
       return;
     }
     if (!S.E) { renderData(); return; }
-    (({ overview: renderToday, board: renderBoard, dashboard: renderDashboard, compare: renderCompare, reps: renderReps, report: renderReport, pivot: renderPivot, customers: renderCustomers, products: renderProducts, recv: () => Recv.renderEntry(recvCtx()), recvA: () => Recv.renderAnalysis(recvCtx()),
+    (({ overview: renderToday, board: renderBoard, dashboard: renderDashboard, compare: renderCompare, reps: renderReps, report: renderReport, customers: renderCustomers, products: renderProducts, recv: () => Recv.renderEntry(recvCtx()), recvA: () => Recv.renderAnalysis(recvCtx()),
       buy: () => Buy.renderHome(buyCtx()), buyV: () => Buy.renderVend(buyCtx()), buyP: () => Buy.renderProd(buyCtx()), buyO: () => Buy.renderOrders(buyCtx()), data: renderData })[S.view] || renderToday)();
   }
 
@@ -494,11 +495,12 @@
   }
 
   // ---------- 多選篩選（浮動選單）----------
-  function openPicker(anchor, dimKey, selected, onApply, scopeFilter) {
+  function openPicker(anchor, dimKey, selected, onApply, scopeFilter, eng) { // eng：預設銷售資料；樞紐分析用接了廠商進貨的那一份
+    const E = eng || S.E;
     const pop = $('#popover');
-    const d = S.E.dim(dimKey);
+    const d = E.dim(dimKey);
     // 計算每個值的筆數（依目前其他篩選）
-    const idx = S.E.select(scopeFilter || {});
+    const idx = E.select(scopeFilter || {});
     const cnt = new Float64Array(d.labels.length);
     for (let j = 0; j < idx.length; j++) cnt[d.codes[idx[j]]]++;
     let opts = [];
@@ -539,10 +541,10 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePop(); closeDrawer(); } });
 
   // 篩選標籤列：filters = {dim:[codes]}
-  function renderFilterChips(box, addSel, filters, dims, onChange, scopeFn) {
+  function renderFilterChips(box, addSel, filters, dims, onChange, scopeFn, eng) {
     const keys = Object.keys(filters).filter((k) => filters[k] && filters[k].length);
     box.innerHTML = keys.map((k) => {
-      const d = S.E.dim(k); const codes = filters[k];
+      const d = (eng || S.E).dim(k); const codes = filters[k];
       const names = codes.slice(0, 2).map((c) => (k === 'rep' ? repName(d.labels[c]) : d.labels[c] || '（空白）')).join('、') + (codes.length > 2 ? ` 等 ${codes.length} 項` : '');
       return `<span class="chip" data-k="${k}"><b>${esc(dimLabel(k))}</b><span>${esc(names)}</span><button class="x" aria-label="移除篩選">✕</button></span>`;
     }).join('');
@@ -551,11 +553,11 @@
       const chip = e.target.closest('.chip'); if (!chip) return;
       const k = chip.dataset.k;
       if (e.target.closest('.x')) { delete filters[k]; onChange(); return; }
-      openPicker(chip, k, filters[k] || [], (codes) => { filters[k] = codes; onChange(); }, scopeFn ? scopeFn(k) : {});
+      openPicker(chip, k, filters[k] || [], (codes) => { filters[k] = codes; onChange(); }, scopeFn ? scopeFn(k) : {}, eng);
     };
     addSel.onchange = () => {
       const k = addSel.value; if (!k) return;
-      openPicker(addSel, k, [], (codes) => { if (codes.length) filters[k] = codes; addSel.value = ''; onChange(); }, scopeFn ? scopeFn(k) : {});
+      openPicker(addSel, k, [], (codes) => { if (codes.length) filters[k] = codes; addSel.value = ''; onChange(); }, scopeFn ? scopeFn(k) : {}, eng);
     };
   }
 
@@ -744,6 +746,14 @@
   // 樞紐分析
   // =====================================================
   const PRESETS = [
+    // 客戶＋廠商（要有廠商進貨資料才出現）
+    { buy: 1, name: '款號：進多少、賣多少', rows: ['style'], col: null, measures: ['inNetPcs', 'netQty', 'gapPcs', 'inNet', 'net'] },
+    { buy: 1, name: '每月：進貨和銷售', rows: ['ym'], col: null, measures: ['inNet', 'net', 'inNetPcs', 'netQty'] },
+    { buy: 1, name: '類別：進價和售價', rows: ['cat'], col: null, measures: ['inAvg', 'avgPrice', 'inNet', 'net'] },
+    { buy: 1, name: '大類 × 年：進貨和銷售', rows: ['big'], col: 'year', measures: ['inNet', 'net'] },
+    { buy: 1, name: '廠商 × 年', rows: ['vend'], col: 'year', measures: ['inNet'] },
+    { buy: 1, name: '廠商排行', rows: ['vend'], col: null, measures: ['inAmt', 'bkAmt', 'inNet', 'inNetPcs', 'inOrders'] },
+    { buy: 1, name: '廠商 × 款號', rows: ['vend', 'style'], col: null, measures: ['inNetPcs', 'inAvg', 'inNet'] },
     { name: '區域 × 年', rows: ['region'], col: 'year', measures: ['sales', 'returns', 'net', 'margin'] },
     { name: '業務員 × 年', rows: ['rep'], col: 'year', measures: ['net', 'custs'] },
     { name: '類別 × 年 退貨率', rows: ['cat'], col: 'year', measures: ['sales', 'retRate'] },
@@ -757,17 +767,66 @@
     { name: '款號 × 尺寸', rows: ['style'], col: 'size', measures: ['soldQty'] },
   ];
   const PIVOT_DIMS = DIMS.map((d) => d.key);
+  const isBuyM = (k) => (MEASURES.find((m) => m.key === k) || {}).buy || false; // false 客戶、true 廠商、'both' 兩邊都要
 
-  function pivotFilter() {
-    const p = S.pivot;
-    return { src: p.src, ymFrom: p.from || 0, ymTo: p.to || 0, dims: toDims(p.filters) };
+  // 銷售＋廠商進貨接在一起的那一份（js/xpivot.js），第一次打開樞紐分析才做；沒有進貨資料就是原本的銷售資料
+  function pivotE() {
+    if (!S.XE || S.XE.E !== S.E || S.XE.BE !== S.BE) S.XE = { E: S.E, BE: S.BE, X: XPivot.build(S.E, S.BE) };
+    return S.XE.X;
+  }
+  // 目前的設定用得到哪幾種資料。pick：正在選這個篩選的值（不管數值、不管它自己原本選的）
+  function pivotScope(pick) {
+    const p = S.pivot, det = p.mode === 'detail';
+    const fs = Object.keys(p.filters).filter((k) => k !== pick && p.filters[k] && p.filters[k].length);
+    const dims = [...(det ? [] : [...p.rows, ...(p.col ? [p.col] : [])]), ...fs, ...(pick ? [pick] : [])];
+    return XPivot.scope({ src: p.src, dims, measures: det || pick ? null : p.measures, hasBuy: !!S.BE, isBuy: isBuyM });
+  }
+  function pivotFilter(pick) {
+    const p = S.pivot, dims = toDims(p.filters); if (pick) delete dims[pick];
+    const canon = pivotE().ds.canon || {}; for (const k in dims) if (canon[k]) dims[k] = new Set([...dims[k]].map((c) => canon[k][c] ?? c)); // 同名的類別（3 和 03）併在一起
+    return { srcSet: pivotScope(pick).set, ymFrom: p.from || 0, ymTo: p.to || 0, dims };
   }
   function savePivot() { store.set('pivot', S.pivot); }
+  // 設定整理：沒有進貨資料時拿掉廠商的項目；選的數值在這個分組下全部沒有意義（例如依廠商分組、只選了淨銷售額）就加上有意義的
+  function tidyPivot() {
+    const p = S.pivot;
+    if (!S.BE) {
+      p.rows = p.rows.filter((k) => k !== 'vend'); if (p.col === 'vend') p.col = null; delete p.filters.vend;
+      p.measures = p.measures.filter((k) => !isBuyM(k)); if (/^buy/.test(p.src)) p.src = 'all';
+    }
+    if (!p.measures.length) p.measures = ['net'];
+    if (p.mode === 'detail') return;
+    const sc = pivotScope();
+    if (p.measures.every((k) => sc.na.has(k))) {
+      for (const add of [['net'], ['inNet', 'inNetPcs']]) {
+        const t = XPivot.scope({ src: p.src, dims: [...p.rows, ...(p.col ? [p.col] : []), ...Object.keys(toDims(p.filters))], measures: add, hasBuy: !!S.BE, isBuy: isBuyM });
+        if (!t.na.size) { p.measures = p.measures.concat(add); break; }
+      }
+    }
+  }
+  function pivotNote() {
+    const p = S.pivot, sc = pivotScope();
+    if (!S.BE) return '匯入廠商進貨（JMSINC、JMSIBK）以後，這裡可以把進貨和銷售放在一起比。';
+    if (sc.saleDim && sc.buyDim) return `「${dimLabel(sc.saleDim)}」只有客戶那邊有，「${dimLabel(sc.buyDim)}」只有廠商那邊有，兩個不能一起用，請拿掉一個。`;
+    if (p.mode === 'detail') return '點一筆，看那一整張原始單。' + (sc.saleDim && p.src === 'all' ? `用了「${dimLabel(sc.saleDim)}」篩選，所以只列客戶的單。` : sc.buyDim && p.src === 'all' ? '用了「廠商」篩選，所以只列廠商的單。' : '');
+    const t = [];
+    if (sc.na.size) {
+      if (sc.saleDim) t.push(`廠商進貨沒有分「${dimLabel(sc.saleDim)}」，所以廠商的數字顯示「—」。`);
+      else if (sc.buyDim) t.push('客戶的銷售資料沒有記是哪家廠商的貨，所以客戶的數字顯示「—」。');
+      else t.push('目前的「資料來源」只選了一部分，用不到的數字顯示「—」。');
+    }
+    if (p.measures.includes('gapPcs') && !sc.na.has('gapPcs')) t.push('「進 − 賣」= 淨進貨件數 − 淨賣出件數，是這段期間的粗估，不是庫存。');
+    return t.join('');
+  }
 
   function renderPivotConfig() {
-    const p = S.pivot, E = S.E;
-    $('#pvPresets').innerHTML = PRESETS.map((x, i) => `<button data-i="${i}">${esc(x.name)}</button>`).join('');
-    $$('#pvSrc button').forEach((b) => b.classList.toggle('on', b.dataset.v === p.src));
+    tidyPivot();
+    const p = S.pivot, E = pivotE(), has = !!S.BE, okDim = (k) => has || k !== 'vend';
+    const preset = (buy) => PRESETS.map((x, i) => (!!x.buy === buy ? `<button data-i="${i}">${esc(x.name)}</button>` : '')).join('');
+    $('#pvPresets').innerHTML = has ? `<small class="pv-grp">客戶＋廠商</small>${preset(true)}<small class="pv-grp">客戶</small>${preset(false)}` : preset(false);
+    $$('#pvSrc .pv-buy').forEach((x) => { x.hidden = !has; });
+    $('#pvNote').textContent = pivotNote();
+    $$('#pvSrc button').forEach((b) => b.classList.toggle('on', b.dataset.v === p.src || (!S.BE && p.src === 'all' && b.dataset.v === 'cust')));
     $$('#pvMode button').forEach((b) => b.classList.toggle('on', b.dataset.v === p.mode));
     $('.pivot-layout').classList.toggle('detail', p.mode === 'detail');
     const opt = (sel, val, first) => first + E.ymList.map((y) => `<option value="${y}" ${y === val ? 'selected' : ''}>${ymLabel(y)}</option>`).join('');
@@ -775,19 +834,20 @@
     $('#pvTo').innerHTML = opt($('#pvTo'), p.to, '<option value="0">最新</option>');
     // 列
     $('#pvRows').innerHTML = p.rows.map((k, i) => `<span class="chip" data-i="${i}"><span>${esc(dimLabel(k))}</span>${i > 0 ? '<button class="mv" data-mv="up" title="往前移">↑</button>' : ''}<button class="x" aria-label="移除">✕</button></span>`).join('') || '<span class="hint">未分組時顯示總計</span>';
-    $('#pvAddRow').innerHTML = '<option value="">＋ 加入分組</option>' + PIVOT_DIMS.filter((k) => !p.rows.includes(k) && k !== p.col).map((k) => `<option value="${k}">${esc(dimLabel(k))}</option>`).join('');
-    $('#pvCol').innerHTML = '<option value="">不展開</option>' + PIVOT_DIMS.filter((k) => !p.rows.includes(k) && !['ord', 'sku', 'ck', 'cust', 'cname', 'day'].includes(k)).map((k) => `<option value="${k}" ${p.col === k ? 'selected' : ''}>${esc(dimLabel(k))}</option>`).join('');
-    $('#pvMeasures').innerHTML = MEASURES.map((m) => `<label><input type="checkbox" value="${m.key}" ${p.measures.includes(m.key) ? 'checked' : ''}>${esc(m.label)}</label>`).join('');
+    $('#pvAddRow').innerHTML = '<option value="">＋ 加入分組</option>' + PIVOT_DIMS.filter((k) => okDim(k) && !p.rows.includes(k) && k !== p.col).map((k) => `<option value="${k}">${esc(dimLabel(k))}</option>`).join('');
+    $('#pvCol').innerHTML = '<option value="">不展開</option>' + PIVOT_DIMS.filter((k) => okDim(k) && !p.rows.includes(k) && !['ord', 'sku', 'ck', 'cust', 'cname', 'day'].includes(k)).map((k) => `<option value="${k}" ${p.col === k ? 'selected' : ''}>${esc(dimLabel(k))}</option>`).join('');
+    const chk = (buy) => MEASURES.filter((m) => (m.buy || false) === buy).map((m) => `<label><input type="checkbox" value="${m.key}" ${p.measures.includes(m.key) ? 'checked' : ''}>${esc(m.label)}</label>`).join('');
+    $('#pvMeasures').innerHTML = has ? `<small class="pv-grp">廠商（進貨）</small>${chk(true)}<small class="pv-grp">兩邊一起</small>${chk('both')}<small class="pv-grp">客戶（銷售）</small>${chk(false)}` : chk(false);
     const fAdd = $('#pvAddFilter'); fAdd.dataset.ph = '＋ 加入篩選';
-    renderFilterChips($('#pvFilters'), fAdd, p.filters, PIVOT_DIMS.filter((k) => k !== 'ym' && k !== 'day'), () => { savePivot(); renderPivot(); },
-      (k) => { const f = pivotFilter(); const d = { ...f.dims }; delete d[k]; return { ...f, dims: d }; });
+    renderFilterChips($('#pvFilters'), fAdd, p.filters, PIVOT_DIMS.filter((k) => okDim(k) && k !== 'ym' && k !== 'day'), () => { savePivot(); renderPivot(); },
+      (k) => pivotFilter(k), E);
   }
 
   function bindPivot() {
     $('#pvPresets').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       const x = PRESETS[+b.dataset.i];
-      Object.assign(S.pivot, { rows: x.rows.slice(), col: x.col, measures: x.measures.slice(), mode: 'agg' });
+      Object.assign(S.pivot, { rows: x.rows.slice(), col: x.col, measures: x.measures.slice(), mode: 'agg', ...(x.buy || /^buy/.test(S.pivot.src) ? { src: 'all' } : {}) });
       S.pvSort = null; savePivot(); renderPivot();
     });
     $('#pvSrc').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.pivot.src = b.dataset.v; savePivot(); renderPivot(); });
@@ -804,7 +864,6 @@
     });
     $('#pvMeasures').addEventListener('change', () => {
       S.pivot.measures = $$('#pvMeasures input:checked').map((i) => i.value);
-      if (!S.pivot.measures.length) S.pivot.measures = ['net'];
       savePivot(); renderPivot();
     });
     let st; $('#pvSearch').addEventListener('input', () => { clearTimeout(st); st = setTimeout(renderPivotResult, 200); });
@@ -815,11 +874,11 @@
   function renderPivot() { renderPivotConfig(); renderPivotResult(); }
 
   function renderPivotResult() {
-    const p = S.pivot, E = S.E;
+    const p = S.pivot, E = pivotE();
     const box = $('#pvTable');
     if (p.mode === 'detail') return renderDetail();
     let res;
-    try { res = E.pivot({ rows: p.rows, cols: p.col, measures: p.measures, filter: pivotFilter() }); } catch (err) {
+    try { res = E.pivot({ rows: p.rows, cols: p.col, measures: p.measures, filter: pivotFilter(), na: pivotScope().na }); } catch (err) {
       if (err.message !== 'TOO_BIG') throw err;
       lastPivot = null;
       $('#pvMeta').textContent = '';
@@ -893,10 +952,11 @@
     }
     // 其他：把這一列設為篩選，看明細
     res.rowDims.forEach((k, d) => { if (k !== 'ym' && k !== 'year' && k !== 'month' && k !== 'day') S.pivot.filters[k] = [r.codes[d]]; });
-    if (res.rowDims.includes('ym')) { const y = S.E.ymList[r.codes[res.rowDims.indexOf('ym')]]; S.pivot.from = y; S.pivot.to = y; }
+    if (res.rowDims.includes('ym')) { const y = pivotE().ymList[r.codes[res.rowDims.indexOf('ym')]]; S.pivot.from = y; S.pivot.to = y; }
+    else if (res.rowDims.includes('year')) { const y = pivotE().yearList[r.codes[res.rowDims.indexOf('year')]], ms = pivotE().ymList.filter((v) => Math.floor(v / 100) === y && (!S.pivot.from || v >= S.pivot.from) && (!S.pivot.to || v <= S.pivot.to)); if (ms.length) { S.pivot.from = ms[0]; S.pivot.to = ms[ms.length - 1]; } }
     delete S.pivot.filters.day;
     S.pivot.mode = 'detail'; savePivot(); renderPivot();
-    toast('已切換到明細，並套用這一列當篩選');
+    toast('已切換到詳細，並套用這一列當篩選');
   }
 
   const DETAIL_COLS = [
@@ -910,11 +970,21 @@
     { key: 'amt', label: '金額', n: 1, fmt: 'money' }, { key: 'profit', label: '毛利', n: 1, fmt: 'money' },
     { key: 'margin', label: '毛利率', n: 1, fmt: 'pct' },
   ];
+  // 明細的欄位：只看客戶 = 原本的；只看廠商、兩邊一起看時換成用得到的欄位
+  const VEND_COL = { key: 'vend', label: '廠商' };
+  function detailCols() {
+    const { set } = pivotScope(), buy = set[2] || set[3], sale = set[0] || set[1];
+    if (!buy) return DETAIL_COLS;
+    if (sale) return DETAIL_COLS.flatMap((c) => (c.key === 'cname' ? [c, VEND_COL] : c.key === 'sold' ? [{ ...c, label: '件數' }] : [c]));
+    const re = { date: '打單日期', sold: '件數', cost: '成本', amt: '品項總額' };
+    return DETAIL_COLS.filter((c) => !['cust', 'cname', 'region', 'rep', 'costFix', 'price', 'profit', 'margin'].includes(c.key)).flatMap((c) => { const x = re[c.key] ? { ...c, label: re[c.key] } : c; return c.key === 'date' ? [x, VEND_COL] : [x]; });
+  }
   function detailRow(i) {
-    const ds = S.E.ds; const o = { _i: i };
-    for (const c of DETAIL_COLS) {
+    const ds = pivotE().ds; const o = { _i: i };
+    for (const c of [...DETAIL_COLS, VEND_COL]) {
       const k = c.key;
-      if (k === 'src') o.src = ds.src[i] ? '退貨' : '進貨';
+      if (k === 'src') o.src = ds.srcNames ? ds.srcNames[ds.src[i]] : ds.src[i] ? '退貨' : '進貨';
+      else if (ds.src[i] > 1 && ['price', 'profit', 'margin', 'costFix'].includes(k)) o[k] = null; // 廠商的單沒有售價、毛利
       else if (k === 'costFix') {
         const v = ds.num.costFix ? ds.num.costFix[i] : NaN; o.costFix = Number.isNaN(v) ? null : v;
         if (o.costFix != null) { const h = ds.num.costFixHow[i]; o.costFixSrc = `${ymLabel(ds.num.costFixYm[i])} ${h >= 2 ? '同款號' : '同商品代號'}${h % 2 ? '（另一個單位換算）' : ''}最常見的成本`; }
@@ -922,7 +992,7 @@
       else if (k === 'margin') o.margin = ds.num.amt[i] ? ds.num.profit[i] / ds.num.amt[i] : null;
       else if (ds.str[k]) o[k] = ds.str[k].dict[ds.str[k].codes[i]];
       else if (c.fmtFn) o[k] = c.fmtFn(ds.num[k] ? ds.num[k][i] : 0);
-      else o[k] = ds.num[k][i];
+      else if (ds.num[k]) o[k] = ds.num[k][i];
     }
     return o;
   }
@@ -930,18 +1000,19 @@
   function renderDetail() {
     const box = $('#pvTable');
     const t0 = performance.now();
-    let idx = S.E.select(pivotFilter());
+    const XE = pivotE(), cols = detailCols();
+    let idx = XE.select(pivotFilter());
     const q = $('#pvSearch').value.trim().toLowerCase();
     if (q) {
-      const ds = S.E.ds; const keys = ['ord', 'cust', 'cname', 'sku', 'cat'];
+      const ds = XE.ds; const keys = ['ord', 'cust', 'cname', 'sku', 'cat', ...(ds.str.vend ? ['vend'] : [])];
       const hit = {}; for (const k of keys) hit[k] = ds.str[k].dict.map((s) => s.toLowerCase().includes(q));
       idx = idx.filter((i) => keys.some((k) => hit[k][ds.str[k].codes[i]]));
     }
     // 點表頭排序（2026-12-11 使用者要求：明細要能依單價等欄位排序）；排的是全部符合的明細，不只畫面上的
     const so = S.pivot.dsort;
-    if (so && DETAIL_COLS.some((c) => c.key === so.key)) {
-      const ds = S.E.ds, k = so.key, col = DETAIL_COLS.find((c) => c.key === k);
-      const key = k === 'src' ? (i) => ds.src[i] : k === 'margin' ? (i) => (ds.num.amt[i] ? ds.num.profit[i] / ds.num.amt[i] : null)
+    if (so && cols.some((c) => c.key === so.key)) {
+      const ds = XE.ds, k = so.key, col = cols.find((c) => c.key === k);
+      const key = k === 'src' ? (i) => ds.src[i] : k === 'margin' ? (i) => (ds.num.amt[i] && ds.src[i] < 2 ? ds.num.profit[i] / ds.num.amt[i] : null)
         : ds.str[k] ? (i) => ds.str[k].dict[ds.str[k].codes[i]] : ds.num[k] ? (i) => (Number.isNaN(ds.num[k][i]) ? null : ds.num[k][i]) : null;
       if (key) {
         const coll = new Intl.Collator('zh-Hant', { numeric: true });
@@ -953,21 +1024,48 @@
           return d * so.dir || a - b;
         });
       }
+    } else if (cols.includes(VEND_COL) && cols.some((c) => c.key === 'cname')) { // 客戶、廠商一起看：照日期從新到舊，兩邊才會穿插在一起
+      const { date, ym } = XE.ds.num, kd = (i) => date[i] || ym[i] * 100;
+      idx = Array.from(idx).sort((a, b) => kd(b) - kd(a) || a - b);
     }
     detailIdx = idx;
     const n = idx.length; const LIM = 500;
     const rows = []; for (let j = 0; j < Math.min(n, 5000); j++) rows.push(detailRow(idx[j]));
     $('#pvMeta').textContent = `${nf0.format(n)} 筆明細 · ${Math.round(performance.now() - t0)} 毫秒` + (n > 5000 ? '（畫面最多列出 5,000 筆，匯出可取得全部）' : '');
-    table(box, DETAIL_COLS, rows, { limit: LIM, empty: '沒有符合條件的明細', sort: so, onSort: (k) => { S.pivot.dsort = toggleSort(S.pivot.dsort, k); savePivot(); renderDetail(); } });
+    table(box, cols, rows, { limit: LIM, onRow: (r) => openSlip(r._i), empty: '沒有符合條件的明細', sort: so, onSort: (k) => { S.pivot.dsort = toggleSort(S.pivot.dsort, k); savePivot(); renderDetail(); } });
     window.__detail = { n, first: rows.slice(0, 3).map((r) => ({ cost: r.cost, margin: r.margin })) }; // 測試用
+  }
+
+  // 原始單（2026-12-15 使用者要求：詳細要能看到原始單的樣子）：同一張單的每一個品項，照原本的順序、原本的數字（不進位、不補成本）
+  function openSlip(i) {
+    const ds = pivotE().ds, src = ds.src[i], buy = src > 1, code = ds.str.ord.codes[i];
+    const rows = []; for (let j = 0; j < ds.n; j++) if (ds.src[j] === src && ds.str.ord.codes[j] === code) rows.push(j);
+    const t = (k, j = i) => ds.str[k].dict[ds.str[k].codes[j]], v = (k, j) => ds.num[k][j], q = (x) => (x == null || Number.isNaN(x) ? '—' : esc(new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 6 }).format(x))); // 照原本的小數
+    const uniq = (k) => [...new Set(rows.map((j) => t(k, j)).filter(Boolean))].join('、') || '—';
+    const kind = ['出貨單', '退貨單', '進貨單', '退回廠商單'][src];
+    const sum = (k) => rows.reduce((s, j) => s + v(k, j), 0), amt = sum('amt');
+    const c = buy ? S.BE.c : null, tot = buy ? (rows.map((j) => c.tot[j - ds.n0]).find((x) => x) || 0) : 0;
+    const dates = [...new Set(rows.map((j) => v('date', j)).filter(Boolean))];
+    const info = [['單號', esc(t('ord'))], [buy ? '打單日期' : src ? '退貨日期' : '出貨日期', dates.length ? esc(dates.map(dayLabel).join('、')) : `<span class="muted">沒有日期（${esc(ymLabel(v('ym', i)))}）</span>`],
+      ...(buy ? [['廠商', esc(uniq('vend'))]] : [['客戶', esc(`${t('cust')} ${t('cname')}`)], ['業務員', esc(uniq('rep'))]])];
+    const head = ['序', '類別', '商品代號', '顏色', '數量', '單位', ...(buy ? ['成本'] : ['單價（成本）', '售價']), buy ? '品項總額' : '金額'];
+    const nCol = head.length;
+    openDrawer(`${kind} ${t('ord')}`, buy ? uniq('vend') : `${t('cust')} ${t('cname')}`,
+      `<div class="slip${buy ? ' buy' : ''}"><div class="slip-h"><b>${kind}</b><dl>${info.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')}</dl></div>
+        <div class="slip-w"><table><thead><tr>${head.map((h, k) => `<th class="${k === 4 || k > 5 ? 'n' : ''}">${h}</th>`).join('')}</tr></thead>
+          <tbody>${rows.map((j, k) => `<tr><td>${esc(buy ? c.ln[j - ds.n0] || k + 1 : k + 1)}</td><td>${esc(t('cat', j))}</td><td>${esc(t('sku', j))}</td><td>${esc(t('color', j))}</td><td class="n">${q(v('qty', j))}</td><td>${esc(t('unit', j))}</td><td class="n">${q(v('cost', j))}</td>${buy ? '' : `<td class="n">${q(v('price', j))}</td>`}<td class="n">${q(v('amt', j))}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td colspan="${nCol - 1}">合計　${nf0.format(rows.length)} 個品項、${q(sum('sold'))} 件</td><td class="n">${q(amt)}</td></tr></tfoot></table></div>
+        ${tot && Math.abs(tot - amt) >= 1 ? `<p class="slip-w2">單上的進貨總額是 ${q(tot)}，和品項加起來不一樣。</p>` : ''}</div>
+      <p class="hint">照匯入的原始資料列出，數字沒有進位。</p>`);
+    window.__slip = { src, ord: t('ord'), n: rows.length, amt, pcs: sum('sold') }; // 測試用
   }
 
   function exportPivot() {
     const p = S.pivot;
     if (p.mode === 'detail') {
-      const idx = detailIdx || S.E.select(pivotFilter());
-      const rows = []; for (let j = 0; j < idx.length; j++) { const r = detailRow(idx[j]); rows.push(DETAIL_COLS.map((c) => (c.key === 'ym' ? ymLabel(r.ym) : r[c.key]))); }
-      return downloadCsv('明細', DETAIL_COLS.map((c) => c.label), rows);
+      const idx = detailIdx || pivotE().select(pivotFilter()), cols = detailCols();
+      const rows = []; for (let j = 0; j < idx.length; j++) { const r = detailRow(idx[j]); rows.push(cols.map((c) => (c.key === 'ym' ? ymLabel(r.ym) : r[c.key]))); }
+      return downloadCsv('明細', cols.map((c) => c.label), rows);
     }
     const res = lastPivot; if (!res) return;
     const ms = res.measures.map((m) => MEASURES.find((x) => x.key === m).label);
@@ -1719,8 +1817,9 @@
     buildBE();
     if (S.ref && !S.E.ymIndex.has(S.ref)) S.ref = null;
     // 檢查樞紐設定中的期間仍有效
-    if (S.pivot.from && !S.E.ymIndex.has(S.pivot.from)) S.pivot.from = 0;
-    if (S.pivot.to && !S.E.ymIndex.has(S.pivot.to)) S.pivot.to = 0;
+    const hasYm = (y) => S.E.ymIndex.has(y) || !!(S.BE && S.BE.ymIndex.has(y));
+    if (S.pivot.from && !hasYm(S.pivot.from)) S.pivot.from = 0;
+    if (S.pivot.to && !hasYm(S.pivot.to)) S.pivot.to = 0;
     S.pivot.filters = {}; S.cust.filters = {}; S.prod.filters = {}; S.cmp.filters = {}; S.today.date = null;
     $('#brandSub').textContent = `資料到 ${ymLabel(S.E.maxYm)}`;
     renderData();

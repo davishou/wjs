@@ -1272,3 +1272,26 @@ button.sw-dot.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface
 .bep-t th small { display: block; font-weight: normal; color: var(--ink-2); font-size: .78rem; }
 .dt span.est { color: #d0312d; } [data-theme="night"] .dt span.est { color: #ff6b66; }
 .cf-src { display: block; font-size: .72rem; white-space: nowrap; }
+
+/* 樞紐分析：玫瑰金、會閃的金屬光澤（2026-12-15） */
+.mini-app.rose .mini-ic, .plan-ic.rose { position: relative; overflow: hidden; background: linear-gradient(145deg, #fff0ea 0%, #f3c9bb 20%, #d99a88 46%, #a65f50 72%, #f0c3b4 100%); color: #54241a; fill: #54241a; box-shadow: 0 5px 14px -6px #8f4b3e, inset 0 1px 0 rgba(255,255,255,.8); }
+.mini-app.rose .mini-ic::after, .plan-ic.rose::after { content: ''; position: absolute; top: -20%; bottom: -20%; left: -60%; width: 40%; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.95), rgba(255,255,255,0)); transform: skewX(-20deg); animation: goldSweep 3.4s ease-in-out infinite; animation-delay: 1.6s; }
+@media (prefers-reduced-motion: reduce) { .mini-app.rose .mini-ic::after, .plan-ic.rose::after { animation: none; } }
+[data-theme="night"] body[data-app="pivot"] main { --primary: #e0a797; }
+/* 樞紐分析：客戶、廠商分組的小標題、說明 */
+.pv-grp { display: block; width: 100%; grid-column: 1 / -1; font-size: .76rem; font-weight: 700; color: var(--muted); margin-top: 4px; }
+.pv-src { display: flex; flex-direction: column; gap: 4px; } .pv-src [hidden] { display: none; }
+.pv-src .seg button { font-size: .86rem; }
+.pv-note { margin: 0; padding: 8px var(--pad); font-size: .86rem; color: var(--ink-2); background: var(--surface-2); border-bottom: 1px solid var(--line); } .pv-note:empty { display: none; }
+/* 原始單：像一張紙本的單 */
+.slip { --sl: #4a5a78; background: var(--surface); border: 1.5px solid var(--sl); border-radius: 4px; padding: 16px; margin-bottom: 12px; }
+.slip.buy { --sl: #a61e1e; } [data-theme="night"] .slip { --sl: #8fa3c8; } [data-theme="night"] .slip.buy { --sl: #ff8a8a; }
+.slip-h > b { display: block; text-align: center; font-size: 1.25rem; letter-spacing: .4em; text-indent: .4em; color: var(--sl); margin-bottom: 10px; }
+.slip-h dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 4px 18px; margin: 0 0 12px; }
+.slip-h dl div { display: flex; gap: 8px; border-bottom: 1px solid var(--line); padding: 4px 0; } .slip-h dt { color: var(--muted); flex: none; } .slip-h dd { margin: 0; font-weight: 600; }
+.slip-w { overflow-x: auto; }
+.slip table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.slip th, .slip td { border: 1px solid var(--line-strong); padding: 5px 8px; text-align: left; white-space: nowrap; }
+.slip th { color: var(--sl); background: var(--surface-2); font-weight: 700; } .slip .n { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.slip tfoot td { font-weight: 700; border-top: 2px solid var(--sl); }
+.slip-w2 { margin: 10px 0 0; color: var(--bad); font-size: .88rem; }

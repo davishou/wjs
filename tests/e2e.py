@@ -152,7 +152,10 @@ async def main():
     await page.fill('#lockPw','測試pw123'); await page.click('#lockGo')
     await page.wait_for_selector('#lock[hidden]', state='attached')
     ok(await page.evaluate('document.body.dataset.view') == 'home', '開鎖後先到主選單')
-    ok(await page.locator('#homeMini .mini-app').count() == 8, '主選單右邊有庫存、客戶管理、年度三大報表、4 個規劃中的小方塊＋系統目標')
+    ok(await page.locator('#homeMini .mini-app').count() == 9, '主選單右邊有庫存、客戶管理、4 個規劃中的小方塊＋系統目標、年度三大報表、樞紐分析')
+    order = await page.evaluate("[...document.querySelectorAll('#homeMini .mini-app')].map(a => a.dataset.go)")
+    ok(order[-3:] == ['goal', 'fin', 'pivot'] and await page.evaluate("getComputedStyle(document.querySelector('#homeMini .mini-app.rose .mini-ic'), '::after').animationName") == 'goldSweep',
+       f'年度三大報表在系統目標下面，最下面是玫瑰金、會閃的樞紐分析 {order}')
     for pid, nm in [('hr', '薪資打卡系統'), ('glb', '全球化版圖計畫'), ('lab', '研發研究專區'), ('mkt', '廣告行銷策畫')]:
         await page.click(f'#homeMini [data-go={pid}]'); await page.wait_for_selector(f'#view-{pid}:not([hidden]) .plan-card')
         n = await page.locator(f'#view-{pid} .plan-card').count()
@@ -1321,6 +1324,51 @@ async def report_page(b):
     await m.close()
 
 
+async def pivot_both(pg):
+    """樞紐分析：客戶銷售＋廠商進貨放在一起（2026-12-15），數字要和銷售分析、進貨分析各自算的一樣；詳細點一筆看原始單。"""
+    await nav(pg, 'home'); await pg.click('#homeMini [data-go=pivot]'); await pg.wait_for_selector('#pvTable table')
+    ok(await pg.evaluate('document.title') == 'WJ商業系統・樞紐分析' and await pg.evaluate("[...document.querySelectorAll('#navPlan a')].map(a => a.dataset.view)") == ['pivot', 'pivotIdea'], '樞紐分析是自己的一個功能，左邊有「樞紐分析」「建議」')
+    await pg.screenshot(path=SH + '/70_pivot.png')
+    chk = """(rows, col, dimB) => { const A = window.__app, X = A.XE.X, E = A.E, B = A.BE, f = { srcSet: [1,1,1,1] };
+      const P = X.pivot({ rows: [rows], cols: null, measures: ['net', 'netQty', 'orders', 'custs', 'inAmt', 'bkAmt', 'inNetPcs', 'inOrders', 'vends', 'gapPcs'], filter: f });
+      const S = new Map(E.pivot({ rows: [rows], cols: null, measures: ['net', 'netQty', 'orders', 'custs'], filter: {} }).rows.map(r => [r.labels[0], r.vals[0]]));
+      const key = { style: i => B.style[i], cat: i => B.cat[i], big: i => B.big[i], size: i => B.size[i], ym: i => EngineMeta.ymLabel(B.ym[i]) }[rows];
+      const G = B.group(null, null, key); let bad = 0; const near = (a, b) => Math.abs(a - b) < 0.01; const seen = new Set();
+      P.rows.forEach(r => { const s = S.get(r.labels[0]) || [0,0,0,0], g = G.get(r.labels[0]) || { inA: 0, bkA: 0, netP: 0, orders: 0 }, v = r.vals[0]; seen.add(r.labels[0]);
+        if (![0,1,2,3].every(k => near(v[k], s[k])) || !near(v[4], g.inA) || !near(v[5], g.bkA) || !near(v[6], g.netP) || v[7] !== g.orders || !near(v[9], g.netP - s[1])) bad++; });
+      return { bad, n: P.rows.length, all: seen.size === new Set([...S.keys(), ...G.keys()]).size, vends: P.grand[8] }; }"""
+    for k in ('style', 'cat', 'big', 'size', 'ym'):
+        r = await pg.evaluate(f"({chk})('{k}')")
+        ok(r['bad'] == 0 and r['all'] and r['n'] > 1 and r['vends'] == 6, f'客戶＋廠商依 {k} 合併：每一列都和銷售分析、進貨分析各自算的一樣 {r}')
+    await pg.click('#pvPresets button:text("款號：進多少、賣多少")'); await pg.wait_for_timeout(300)
+    t = await pg.text_content('#pvTable thead'); ok('淨進貨數' in t and '淨賣出數' in t and '進 − 賣' in t and '不是庫存' in await pg.text_content('#pvNote'), '範本「款號：進多少、賣多少」')
+    await pg.screenshot(path=SH + '/71_pivot_style.png')
+    await pg.click('#pvPresets button:text("廠商排行")'); await pg.wait_for_timeout(300)
+    ok(await pg.locator('#pvTable tbody tr').count() == 6, '依廠商分組：6 家廠商，沒有多出空白列')
+    # 依區域分組：廠商的數字顯示「—」，不拿全部的來湊
+    await pg.evaluate("Object.assign(window.__app.pivot, { rows: ['region'], col: null, measures: ['net', 'inNet'], filters: {}, src: 'all', mode: 'agg' })"); await nav(pg, 'home'); await nav(pg, 'pivot'); await pg.wait_for_timeout(300)
+    ok('—' in await pg.text_content('#pvTable tbody tr') and '區域' in await pg.text_content('#pvNote') and '（空白）' not in await pg.text_content('#pvTable'), '依區域分組：廠商沒有分區域 → 「—」並說明原因')
+    await pg.evaluate("Object.assign(window.__app.pivot, { rows: ['vend'], measures: ['net'] })"); await nav(pg, 'home'); await nav(pg, 'pivot'); await pg.wait_for_timeout(300)
+    ok('inNet' in await pg.evaluate('window.__app.pivot.measures') and await pg.locator('#pvTable tbody tr').count() == 6, '依廠商分組、只選了銷售的數值 → 自動加上淨進貨')
+    # 點一列 → 詳細（只剩那家廠商）→ 點一筆 → 原始單
+    await pg.click('#pvTable tbody tr'); await pg.wait_for_timeout(500)
+    t = await pg.text_content('#pvTable thead'); n = (await pg.evaluate('window.__detail'))['n']
+    ok('品項總額' in t and '打單日期' in t and '售價' not in t and n == await pg.evaluate("(() => { const A = window.__app, c = A.XE.X.ds.str.vend, v = c.dict[A.pivot.filters.vend[0]], B = A.BE; let k = 0; for (let i = 0; i < B.n; i++) if (B.vendLabel(B.c.vend[i]) === v) k++; return k; })()"), f'點廠商 → 詳細列出這家廠商的每一筆 {n}')
+    await pg.click('#pvTable tbody tr'); await pg.wait_for_selector('.slip.buy'); await pg.wait_for_timeout(350)
+    s1 = await pg.evaluate("(() => { const s = window.__slip, o = window.__app.BE.orders(null, null).find((x) => x.ord === s.ord && x.src === s.src - 2); return [s.n, o.lines, s.amt, o.amt, s.pcs, o.pcs]; })()")
+    ok(s1[0] == s1[1] and abs(s1[2] - s1[3]) < 0.01 and abs(s1[4] - s1[5]) < 0.01 and await pg.locator('.slip tbody tr').count() == s1[0], f'廠商的原始單：品項、件數、總額和進貨分析的那張單一樣 {s1}')
+    await pg.screenshot(path=SH + '/72_slip_buy.png'); await pg.click('#drawer .icon-btn')
+    await pg.evaluate("Object.assign(window.__app.pivot, { filters: {} })"); await pg.click('#pvSrc button[data-v=all]'); await pg.wait_for_timeout(500)
+    ok('客戶名' in await pg.text_content('#pvTable thead') and '廠商' in await pg.text_content('#pvTable thead') and (await pg.evaluate('window.__detail'))['n'] == await pg.evaluate('window.__app.E.n + window.__app.BE.n'), '詳細：客戶、廠商的單一起列（依日期）')
+    await pg.click('#pvSrc button[data-v=sales]'); await pg.wait_for_timeout(400); await pg.click('#pvTable tbody tr'); await pg.wait_for_selector('.slip:not(.buy)'); await pg.wait_for_timeout(350)
+    s2 = await pg.evaluate("(() => { const s = window.__slip, E = window.__app.E, c = E.ds.str.ord; let n = 0, a = 0; for (let i = 0; i < E.n; i++) if (E.ds.src[i] === s.src && c.dict[c.codes[i]] === s.ord) { n++; a += E.ds.num.amt[i]; } return [s.n, n, s.amt, a]; })()")
+    ok(s2[0] == s2[1] and abs(s2[2] - s2[3]) < 0.01 and '出貨單' in await pg.text_content('.slip') and '售價' in await pg.text_content('.slip'), f'客戶的原始單：整張單的品項和總額 {s2}')
+    await pg.screenshot(path=SH + '/73_slip_sale.png'); await pg.click('#drawer .icon-btn')
+    await pg.click('#navPlan a[data-view=pivotIdea]'); await pg.wait_for_timeout(200); ok(await pg.locator('#view-pivotIdea .plan-card').count() >= 5, '樞紐分析的「建議」')
+    await pg.evaluate("Object.assign(window.__app.pivot, { rows: ['region'], col: 'year', measures: ['sales', 'returns', 'net', 'margin'], src: 'all', mode: 'agg', filters: {} })")
+    await nav(pg, 'home'); await pg.wait_for_timeout(200)
+
+
 async def demo_mode(b):
     """示範資料：只在記憶體，不會存檔、不會蓋掉真正的資料；看完回到自己的資料。"""
     VAULT_CT = "async () => { const db = await new Promise((r)=>{const q=indexedDB.open('dv-analytics',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>r(q.result)}); const v = await new Promise(r=>{const q=db.transaction('kv').objectStore('kv').get('vault');q.onsuccess=()=>r(q.result)}); if (!v) return null; const h = await crypto.subtle.digest('SHA-256', v.ct); return Array.from(new Uint8Array(h)).map(x=>x.toString(16).padStart(2,'0')).join(''); }"
@@ -1338,7 +1386,10 @@ async def demo_mode(b):
         ok((await pg.evaluate('window.__board'))['opt'] == o and (await pg.locator('#bdBody svg').count() >= 2 or await pg.locator('#bdHeat td').count() >= 12), f'儀表板方案 {o} 用示範資料可以打開，有圖')
     await pg.click('#bdOpt button[data-v=A]'); await nav(pg, 'overview')
     ok(await pg.is_visible('#demoBar') and '示範' in await pg.text_content('#brandSub') and await pg.evaluate(VAULT_CT) is None, '沒有資料也能看示範；畫面上有「示範資料」提示，裝置上沒有存任何東西')
-    for v in ('board', 'dashboard', 'compare', 'reps', 'report', 'pivot', 'customers', 'products', 'data'):
+    ok(await pg.locator('.tabs a[data-view=pivot]').count() == 0, '樞紐分析已經從銷售分析的左邊選單拉出去')
+    await pivot_both(pg)
+    await nav(pg, 'overview')
+    for v in ('board', 'dashboard', 'compare', 'reps', 'report', 'customers', 'products', 'data'):
         await pg.click(f'a[data-view={v}]'); await pg.wait_for_timeout(300)
     ok(not errs and '示範資料' in await pg.text_content('#rpBody') if await nav(pg, 'report') is None else False, '每一頁都能用示範資料打開；圖表報告封面註明是示範資料')
     await pg.click('#demoExit'); await pg.wait_for_timeout(800)

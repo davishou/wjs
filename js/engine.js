@@ -24,6 +24,7 @@
     { key: 'unit', label: '單位' },
     { key: 'ord', label: '單號' },
     { key: 'day', label: '實際日期' },
+    { key: 'vend', label: '廠商' }, // 只有樞紐分析用（js/xpivot.js 把廠商進貨接進來才有）
   ];
   // 值欄位
   const MEASURES = [
@@ -43,8 +44,20 @@
     { key: 'skus', label: '品項數', fmt: 'int' },
     { key: 'rows', label: '筆數', fmt: 'int' },
     { key: 'avgPrice', label: '平均售價', fmt: 'money2' },
+    // 廠商進貨（buy）：只有樞紐分析用，src 2 = 廠商進貨、3 = 退回廠商
+    { key: 'inAmt', label: '廠商進貨金額', fmt: 'money', buy: true },
+    { key: 'bkAmt', label: '退回廠商金額', fmt: 'money', buy: true },
+    { key: 'inNet', label: '淨進貨金額', fmt: 'money', buy: true },
+    { key: 'inPcs', label: '廠商進貨數(件)', fmt: 'qty', buy: true },
+    { key: 'bkPcs', label: '退回廠商數(件)', fmt: 'qty', buy: true },
+    { key: 'inNetPcs', label: '淨進貨數(件)', fmt: 'qty', buy: true },
+    { key: 'inAvg', label: '平均進價(每件)', fmt: 'money2', buy: true },
+    { key: 'inOrders', label: '進貨單數', fmt: 'int', buy: true },
+    { key: 'vends', label: '廠商數', fmt: 'int', buy: true },
+    { key: 'gapPcs', label: '進 − 賣(件)', fmt: 'qty', buy: 'both' },
   ];
-  const DISTINCT = { orders: 'ord', custs: 'ck', skus: 'sku' };
+  // 相異計數：[算哪個欄位, 哪幾種資料要算（0 出貨、1 客退、2 廠商進貨、3 退回廠商）]
+  const DISTINCT = { orders: ['ord', [1, 0, 0, 0]], custs: ['ck', [1, 1, 0, 0]], skus: ['sku', [1, 1, 0, 0]], inOrders: ['ord', [0, 0, 1, 0]], vends: ['vend', [0, 0, 1, 1]] };
 
 
   const ymDiff = (a, b) => (Math.floor(a / 100) - Math.floor(b / 100)) * 12 + (a % 100 - b % 100);
@@ -92,7 +105,7 @@
       if (ds.str[key]) {
         res = { codes: ds.str[key].codes, labels: ds.str[key].dict, sortNum: false, rank: ds.str[key].rank || null };
       } else if (key === 'src') {
-        res = { codes: ds.src, labels: SRC_NAMES };
+        res = { codes: ds.src, labels: ds.srcNames || SRC_NAMES };
       } else if (key === 'ym') {
         const codes = new Int32Array(this.n); const ym = ds.num.ym;
         for (let i = 0; i < this.n; i++) codes[i] = this.ymIndex.get(ym[i]) ?? 0;
@@ -125,12 +138,13 @@
     }
 
     // 回傳符合篩選條件的列索引
-    // filter = { src: 'all'|'sales'|'returns', ymFrom, ymTo, dFrom, dTo（實際日期，沒有日期的列不算）, dims: {key: Set(codes)} }
+    // filter = { src: 'all'|'sales'|'returns', srcSet: [0/1 × 4]（樞紐分析用，四種資料各要不要）, ymFrom, ymTo, dFrom, dTo（實際日期，沒有日期的列不算）, dims: {key: Set(codes)} }
     select(filter = {}) {
       const n = this.n, ds = this.ds;
       const out = new Uint32Array(n); let k = 0;
       const src = ds.src, ym = ds.num.ym;
       const sMode = filter.src === 'sales' ? 0 : filter.src === 'returns' ? 1 : -1;
+      const ss = filter.srcSet || null;
       const from = filter.ymFrom || 0, to = filter.ymTo || 999999;
       const dF = filter.dFrom || 0, dT = filter.dTo || 0, byDay = !!(dF || dT), dt = ds.num.date;
       if (byDay && !dt) return new Uint32Array(0);
@@ -145,6 +159,7 @@
       }
       for (let i = 0; i < n; i++) {
         if (sMode >= 0 && src[i] !== sMode) continue;
+        if (ss && !ss[src[i]]) continue;
         const y = ym[i];
         if (y < from || y > to) continue;
         if (byDay) { const d = dt[i]; if (!d || (dF && d < dF) || (dT && d > dT)) continue; }
@@ -156,7 +171,7 @@
     }
 
     // 樞紐分析
-    // spec = { rows: [dimKey], cols: dimKey|null, measures: [measureKey], filter }
+    // spec = { rows: [dimKey], cols: dimKey|null, measures: [measureKey], filter, na: Set（這個分組下沒有意義的數值 → null） }
     pivot(spec) {
       const t0 = performance.now();
       const idx = spec.rowsIdx || this.select(spec.filter);
@@ -166,7 +181,7 @@
       const ds = this.ds;
       const amt = ds.num.amt, sold = ds.num.sold, profit = ds.num.profit, qty = ds.num.qty, src = ds.src;
       const ms = spec.measures;
-      const W = 8; // 0銷貨 1退貨 2毛利S 3毛利R 4賣出S 5賣出R 6數量 7筆數
+      const W = ds.hasBuy ? 12 : 8; // 0銷貨 1退貨 2毛利S 3毛利R 4賣出S 5賣出R 6數量 7筆數；有廠商進貨時多 8進貨額 9退回額 10進貨件 11退回件
       const keyArr = rowDims.map((d) => d.codes);
       const colCodes = colDim ? colDim.codes : null;
       // 1) 指派群組編號
@@ -213,6 +228,7 @@
         const i = idx[j]; const c = colCodes ? cmap[colCodes[i]] : 0;
         const o = (gid[j] * nCols + c) * W, t = c * W;
         const a = amt[i], pf = profit[i], sd = sold[i];
+        if (src[i] > 1) { const b = src[i] === 2 ? 8 : 9; cells[o + b] += a; cells[o + b + 2] += sd; tot[t + b] += a; tot[t + b + 2] += sd; continue; }
         if (src[i] === 0) { cells[o] += a; cells[o + 2] += pf; cells[o + 4] += sd; tot[t] += a; tot[t + 2] += pf; tot[t + 4] += sd; } else { cells[o + 1] += a; cells[o + 3] += pf; cells[o + 5] += sd; tot[t + 1] += a; tot[t + 3] += pf; tot[t + 5] += sd; }
         cells[o + 6] += qty[i]; cells[o + 7] += 1; tot[t + 6] += qty[i]; tot[t + 7] += 1;
       }
@@ -220,20 +236,20 @@
       const distinct = {};
       for (const mk of ms) {
         if (!DISTINCT[mk]) continue;
-        const vc = this.dim(DISTINCT[mk]).codes; const V = this.dim(DISTINCT[mk]).labels.length + 1;
-        const onlySales = mk === 'orders';
+        const [dk, use] = DISTINCT[mk]; if (spec.na && spec.na.has(mk)) continue;
+        const vc = this.dim(dk).codes; const V = this.dim(dk).labels.length + 1;
         const cnt = (keyOf, size) => {
           if (size * V <= 4e7) {
             const mark = new Uint8Array(size * V); const res = new Float64Array(size);
             for (let j = 0; j < m; j++) {
-              const i = idx[j]; if (onlySales && src[i] !== 0) continue;
+              const i = idx[j]; if (!use[src[i]]) continue;
               const kk = keyOf(j, i); const x = kk * V + vc[i];
               if (!mark[x]) { mark[x] = 1; res[kk]++; }
             }
             return res;
           }
           const arr = new Float64Array(m); let k = 0;
-          for (let j = 0; j < m; j++) { const i = idx[j]; if (onlySales && src[i] !== 0) continue; arr[k++] = keyOf(j, i) * V + vc[i]; }
+          for (let j = 0; j < m; j++) { const i = idx[j]; if (!use[src[i]]) continue; arr[k++] = keyOf(j, i) * V + vc[i]; }
           const a2 = arr.subarray(0, k).sort();
           const res = new Float64Array(size);
           let prev = -1;
@@ -248,6 +264,7 @@
         };
       }
       const calc = (C, o, dist) => ms.map((mk) => {
+        if (spec.na && spec.na.has(mk)) return null;
         const S = C[o], R = C[o + 1], PS = C[o + 2], PR = C[o + 3], QS = C[o + 4], QR = C[o + 5];
         switch (mk) {
           case 'sales': return S; case 'returns': return R; case 'net': return S - R;
@@ -256,6 +273,10 @@
           case 'soldQty': return QS; case 'retQty': return QR; case 'netQty': return QS - QR;
           case 'qty': return C[o + 6]; case 'rows': return C[o + 7];
           case 'avgPrice': return QS ? S / QS : null;
+          case 'inAmt': return C[o + 8]; case 'bkAmt': return C[o + 9]; case 'inNet': return C[o + 8] - C[o + 9];
+          case 'inPcs': return C[o + 10]; case 'bkPcs': return C[o + 11]; case 'inNetPcs': return C[o + 10] - C[o + 11];
+          case 'inAvg': return C[o + 10] ? C[o + 8] / C[o + 10] : null;
+          case 'gapPcs': return (C[o + 10] - C[o + 11]) - (QS - QR);
           default: return dist(mk);
         }
       });

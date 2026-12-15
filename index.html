@@ -81,7 +81,6 @@
       </div>
       <div class="tab-group g3"><span class="tg-label">報告與工具</span>
         <a href="#report" data-view="report"><svg viewBox="0 0 24 24"><path d="M4 20h16v2H2V2h2zm2-3V9h3v8zm5 0V4h3v13zm5 0v-6h3v6z"/></svg><span class="t-long">圖表報告</span><span class="t-short">報告</span></a>
-        <a href="#pivot" data-view="pivot"><svg viewBox="0 0 24 24"><path d="M3 3h18v4H3zm0 6h5v12H3zm7 0h11v12H10z"/></svg><span class="t-long">樞紐分析</span><span class="t-short">樞紐</span></a>
       </div>
       <div class="tab-group gp" id="navPlan"></div>
       <div class="tab-group g4"><span class="tg-label">設定</span>
@@ -190,9 +189,9 @@
     <!-- 樞紐分析 -->
     <section class="view" id="view-pivot" hidden>
       <div class="view-head">
-        <div><h1>樞紐分析</h1><p class="sub">選擇分組方式與數值，進貨、退貨可以一起比較。</p></div>
+        <div><h1>樞紐分析</h1><p class="sub">客戶的銷售和廠商的進貨放在一起看。自己選分組和數值；按「詳細」看每一筆，再點一筆看原始單。</p></div>
         <div class="head-actions">
-          <div class="seg" id="pvMode"><button data-v="agg" class="on">彙總</button><button data-v="detail">明細</button></div>
+          <div class="seg" id="pvMode"><button data-v="agg" class="on">彙總</button><button data-v="detail">詳細</button></div>
         </div>
       </div>
       <div class="pivot-layout">
@@ -203,7 +202,13 @@
           </div>
           <div class="cfg-block">
             <h3>資料來源</h3>
-            <div class="seg full" id="pvSrc"><button data-v="all" class="on">進貨＋退貨</button><button data-v="sales">只看進貨</button><button data-v="returns">只看退貨</button></div>
+            <div class="pv-src" id="pvSrc">
+              <div class="seg full pv-buy"><button data-v="all">客戶＋廠商</button></div>
+              <small class="pv-grp">客戶（銷售）</small>
+              <div class="seg full"><button data-v="cust">進貨＋退貨</button><button data-v="sales">只看進貨</button><button data-v="returns">只看退貨</button></div>
+              <small class="pv-grp pv-buy">廠商（進貨）</small>
+              <div class="seg full pv-buy"><button data-v="buy">進貨＋退回</button><button data-v="buyIn">只看進貨</button><button data-v="buyBk">只看退回</button></div>
+            </div>
           </div>
           <div class="cfg-block">
             <h3>期間</h3>
@@ -236,6 +241,7 @@
               <button class="btn" id="pvExport">匯出 CSV</button>
             </div>
           </div>
+          <p class="pv-note" id="pvNote"></p>
           <div class="table-wrap" id="pvTable"></div>
         </div>
       </div>
@@ -311,6 +317,7 @@
     <section class="view plan-view" id="view-invIdea" hidden></section>
     <section class="view plan-view" id="view-crm" hidden></section>
     <section class="view plan-view" id="view-crmIdea" hidden></section>
+    <section class="view plan-view" id="view-pivotIdea" hidden></section>
     <section class="view plan-view" id="view-fin" hidden></section>
     <section class="view plan-view" id="view-finAR" hidden></section>
     <section class="view plan-view" id="view-finExp" hidden></section>
@@ -447,6 +454,7 @@
 <script src="js/credit.js"></script>
 <script src="js/crm.js"></script>
 <script src="js/fin.js"></script>
+<script src="js/xpivot.js"></script>
 <script src="js/plan.js"></script>
 <script src="js/app.js"></script>
 </body>
