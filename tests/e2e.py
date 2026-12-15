@@ -1348,6 +1348,20 @@ async def pivot_both(pg):
     # 依區域分組：廠商的數字顯示「—」，不拿全部的來湊
     await pg.evaluate("Object.assign(window.__app.pivot, { rows: ['region'], col: null, measures: ['net', 'inNet'], filters: {}, src: 'all', mode: 'agg' })"); await nav(pg, 'home'); await nav(pg, 'pivot'); await pg.wait_for_timeout(300)
     ok('—' in await pg.text_content('#pvTable tbody tr') and '區域' in await pg.text_content('#pvNote') and '（空白）' not in await pg.text_content('#pvTable'), '依區域分組：廠商沒有分區域 → 「—」並說明原因')
+    # 搜尋商品：分組不是商品也要找得到，數字 = 這個款號的合計
+    st = await pg.evaluate("(() => { const B = window.__app.BE; return B.style[0]; })()")
+    await pg.evaluate("Object.assign(window.__app.pivot, { measures: ['netQty', 'net', 'inNet'] })")
+    full = ''.join(chr(ord(x) + 0xFEE0) if x.isdigit() else x for x in st)
+    for q in (st, full):
+        await pg.fill('#pvSearch', q); await pg.wait_for_timeout(500)
+        g = await pg.evaluate("(q) => { const A = window.__app, E = A.E, d = E.dim('sku').labels; const set = new Set(d.map((s, i) => [s, i]).filter(([s]) => s.includes(q)).map((x) => x[1])); return EngineMeta && new Intl.NumberFormat('zh-TW').format(Math.round(E.pivot({ rows: [], cols: null, measures: ['net'], filter: { dims: { sku: set } } }).grand[0])); }", st)
+        ok(await pg.locator('#pvTable tbody tr').count() >= 1 and g in await pg.text_content('#pvTable tfoot') and f'只算「{st}」' in await pg.text_content('#pvNote'), f'依區域分組時搜尋款號 {q}：找得到，合計 {g}')
+    await pg.screenshot(path=SH + '/74_pivot_search.png')
+    await pg.evaluate("Object.assign(window.__app.pivot, { from: window.__app.E.maxYm + 100 })"); await pg.click('#pvMode button[data-v=detail]'); await pg.wait_for_timeout(400)
+    ok('擋住' in await pg.text_content('#pvTable'), '被期間擋住時說明原因'); await pg.click('#pvLoose'); await pg.wait_for_timeout(500)
+    ok((await pg.evaluate('window.__detail'))['n'] > 0, '按「清掉篩選和期間」就找得到')
+    await pg.fill('#pvSearch', 'ZZ沒有這個'); await pg.wait_for_timeout(500); ok('所有資料裡都沒有' in await pg.text_content('#pvTable'), '真的沒有的代號會說清楚')
+    await pg.fill('#pvSearch', ''); await pg.evaluate("window.__app.pivot.mode = 'agg'"); await pg.wait_for_timeout(400)
     await pg.evaluate("Object.assign(window.__app.pivot, { rows: ['vend'], measures: ['net'] })"); await nav(pg, 'home'); await nav(pg, 'pivot'); await pg.wait_for_timeout(300)
     ok('inNet' in await pg.evaluate('window.__app.pivot.measures') and await pg.locator('#pvTable tbody tr').count() == 6, '依廠商分組、只選了銷售的數值 → 自動加上淨進貨')
     # 點一列 → 詳細（只剩那家廠商）→ 點一筆 → 原始單

@@ -873,8 +873,26 @@
   let lastPivot = null, lastPivotRows = null;
   function renderPivot() { renderPivotConfig(); renderPivotResult(); }
 
+  // 搜尋（2026-12-15 使用者：依區域分組時打 6863 找不到）：找每一筆資料的商品代號、款號、客戶、廠商、類別、單號。全形數字也認得
+  const pivotQ = () => $('#pvSearch').value.normalize('NFKC').trim().toLowerCase();
+  function searchIdx(E, idx, q) {
+    const ds = E.ds, hit = ['ord', 'cust', 'cname', 'sku', 'style', 'cat', 'vend'].filter((k) => ds.str[k]).map((k) => [ds.str[k].codes, ds.str[k].dict.map((s) => String(s).normalize('NFKC').toLowerCase().includes(q))]);
+    return idx.filter((i) => hit.some(([c, h]) => h[c[i]]));
+  }
+  // 找不到時說明原因：是被篩選／期間／資料來源擋住，還是真的沒有
+  function pivotEmpty(q) {
+    if (!q) return '沒有符合條件的資料，試著放寬篩選或期間。';
+    const n = searchIdx(pivotE(), pivotE().select({}), q).length;
+    return n ? `「${esc(q)}」有 ${nf0.format(n)} 筆資料，但被目前的篩選、期間、資料來源或分組擋住了。<br><button class="btn" id="pvLoose">清掉篩選和期間，再找一次</button>` : `所有資料裡都沒有「${esc(q)}」（找過商品代號、款號、客戶、廠商、類別、單號）。`;
+  }
+  function bindLoose() {
+    const b = $('#pvLoose'); if (!b) return;
+    b.onclick = () => { Object.assign(S.pivot, { filters: {}, from: 0, to: 0, src: 'all' }); savePivot(); renderPivot();
+      if ($('#pvLoose')) { S.pivot.mode = 'detail'; savePivot(); renderPivot(); } }; // 還是被分組擋住（例如依廠商分組、但這款只有銷售）→ 看詳細
+  }
   function renderPivotResult() {
     const p = S.pivot, E = pivotE();
+    $('#pvNote').textContent = pivotNote();
     const box = $('#pvTable');
     if (p.mode === 'detail') return renderDetail();
     let res;
@@ -886,9 +904,18 @@
       return;
     }
     lastPivot = res;
-    const q = $('#pvSearch').value.trim().toLowerCase();
+    const q = pivotQ();
     let rows = res.rows;
-    if (q) rows = rows.filter((r) => r.labels.some((l) => String(l).toLowerCase().includes(q)));
+    if (q) {
+      rows = rows.filter((r) => r.labels.some((l) => String(l).normalize('NFKC').toLowerCase().includes(q)));
+      if (!rows.length) { // 分組的名稱裡沒有 → 改找每一筆資料，只用找到的重新加總
+        const idx = searchIdx(E, E.select(pivotFilter()), q);
+        if (idx.length) {
+          res = lastPivot = E.pivot({ rows: p.rows, cols: p.col, measures: p.measures, rowsIdx: idx, na: pivotScope().na }); rows = res.rows;
+          $('#pvNote').textContent = `只算「${q}」的資料（商品代號、款號、客戶、廠商、類別或單號裡有這幾個字）。` + pivotNote();
+        }
+      }
+    }
     let usedCols = res.usedCols || [0];
     // 橫向欄位太多時，畫面只顯示金額最大的 40 欄（合計與匯出仍包含全部）
     const MAXC = 40; let colNote = '';
@@ -937,10 +964,11 @@
     if (!res.rowDims.length) { rows = [{ labels: [], codes: [], vals: res.colTotals, rowTotal: res.grand }]; foot = ''; }
     table(box, cols, rows, {
       headHtml: head, foot, limit: Math.max(30, Math.min(300, Math.floor(12000 / Math.max(1, cols.length)))),
-      empty: '沒有符合條件的資料，試著放寬篩選或期間。',
+      empty: rows.length ? '' : pivotEmpty(q),
       onSort: (k) => { S.pvSort = toggleSort(S.pvSort, k); renderPivotResult(); },
       onRow: res.rowDims.length ? (r) => drillPivot(res, r) : null,
     });
+    bindLoose();
   }
   // 點一列 → 若是客戶或商品就開明細
   function drillPivot(res, r) {
@@ -1002,12 +1030,8 @@
     const t0 = performance.now();
     const XE = pivotE(), cols = detailCols();
     let idx = XE.select(pivotFilter());
-    const q = $('#pvSearch').value.trim().toLowerCase();
-    if (q) {
-      const ds = XE.ds; const keys = ['ord', 'cust', 'cname', 'sku', 'cat', ...(ds.str.vend ? ['vend'] : [])];
-      const hit = {}; for (const k of keys) hit[k] = ds.str[k].dict.map((s) => s.toLowerCase().includes(q));
-      idx = idx.filter((i) => keys.some((k) => hit[k][ds.str[k].codes[i]]));
-    }
+    const q = pivotQ();
+    if (q) idx = searchIdx(XE, idx, q);
     // 點表頭排序（2026-12-11 使用者要求：明細要能依單價等欄位排序）；排的是全部符合的明細，不只畫面上的
     const so = S.pivot.dsort;
     if (so && cols.some((c) => c.key === so.key)) {
@@ -1032,7 +1056,8 @@
     const n = idx.length; const LIM = 500;
     const rows = []; for (let j = 0; j < Math.min(n, 5000); j++) rows.push(detailRow(idx[j]));
     $('#pvMeta').textContent = `${nf0.format(n)} 筆明細 · ${Math.round(performance.now() - t0)} 毫秒` + (n > 5000 ? '（畫面最多列出 5,000 筆，匯出可取得全部）' : '');
-    table(box, cols, rows, { limit: LIM, onRow: (r) => openSlip(r._i), empty: '沒有符合條件的明細', sort: so, onSort: (k) => { S.pivot.dsort = toggleSort(S.pivot.dsort, k); savePivot(); renderDetail(); } });
+    table(box, cols, rows, { limit: LIM, onRow: (r) => openSlip(r._i), empty: n ? '' : pivotEmpty(q), sort: so, onSort: (k) => { S.pivot.dsort = toggleSort(S.pivot.dsort, k); savePivot(); renderDetail(); } });
+    bindLoose();
     window.__detail = { n, first: rows.slice(0, 3).map((r) => ({ cost: r.cost, margin: r.margin })) }; // 測試用
   }
 
