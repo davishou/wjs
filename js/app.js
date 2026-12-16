@@ -185,6 +185,116 @@
     return `<span class="months ${cls}">${nf0.format(v)}<i style="width:${w}px"></i></span>`;
   };
 
+  // ---------- 存檔、整份備份、太久沒動自動上鎖（2026-12-16 使用者要求）----------
+  let busy = 0, busyAt = 0; // 正在存檔或背景處理中：先不要上鎖（最多等 10 分鐘，卡住的不算）
+  async function saveVault(v, buf) {
+    busy++; busyAt = Date.now();
+    try { await Dataset.Vault.save(v, buf); store.set('chg', Date.now()); } finally { busy--; }
+  }
+  // 整份備份 = 資料包（銷售、進貨、收款、盤點、客戶資料卡、年報…全部都在）。只在 localStorage 記「什麼時候」，不記內容
+  const dayGap = (t) => { const a = new Date(t), b = new Date(); return Math.round((new Date(b.getFullYear(), b.getMonth(), b.getDate()) - new Date(a.getFullYear(), a.getMonth(), a.getDate())) / 864e5); };
+  const agoText = (n) => (n <= 0 ? '今天' : n === 1 ? '昨天' : `${nf0.format(n)} 天前`);
+  const BK_DAYS = 7;
+  function packState() {
+    const b = store.get('bk', null), chg = store.get('chg', 0);
+    if (!b || !b.at) return { cls: 'bad', v: '還沒有紀錄', d: '請先備份一次' };
+    const n = dayGap(b.at), dirty = chg > b.at, v = agoText(n);
+    if (!dirty) return { cls: 'good', v, d: b.how === 'open' ? '從資料包開啟，之後沒有修改' : '之後沒有修改' };
+    return n >= BK_DAYS ? { cls: 'bad', v, d: '之後有修改，該備份了' } : { cls: '', v, d: '之後有修改' };
+  }
+  const markPack = (how) => store.set('bk', { at: Date.now(), how });
+  async function exportPack(pw, name) {
+    const copy = S.raw.slice(0);
+    const d = await runWorker({ type: 'pack', buf: copy, password: pw }, [copy]);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([d.pack], { type: 'application/octet-stream' }));
+    a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    markPack('export');
+    return d.pack.byteLength;
+  }
+  async function backupNow() {
+    if (demoBlock()) return;
+    if (!S.raw || !S.vault) { toast('還沒有資料可以備份'); return; }
+    if (recvTimer) await saveRecv(true);
+    const n = new Date(), name = `WJ備份_${n.getFullYear() - 1911}${String(n.getMonth() + 1).padStart(2, '0')}${String(n.getDate()).padStart(2, '0')}.dvp`;
+    let pw = '';
+    const v = await ask({
+      title: '備份全部資料', submit: '備份',
+      desc: '<p>把全部資料（銷售、進貨、收款、盤點、客戶資料、年報、設定）存成一個加密的檔案，<strong>用現在的開啟密碼上鎖</strong>。</p>' +
+        '<p>存好後，請再複製一份到<strong>別的地方</strong>（隨身碟或另一台電腦），這台電腦壞掉才救得回來。</p>' +
+        '<p class="hint">要還原時：「資料與設定」→「手機與其他電腦」→ 步驟 2，輸入密碼、選這個檔案。</p>',
+      fields: [{ name: 'pw', label: '開啟密碼', autocomplete: 'current-password' }],
+      validate: async (x) => { try { await Dataset.Vault.open(x.pw); } catch (er) { return er.code === 'BAD_PASSWORD' ? '開啟密碼不正確' : er.message; } pw = x.pw; return ''; },
+    });
+    if (!v) return;
+    try { const size = await exportPack(pw, name); toast(`已備份成「${name}」（${(size / 1e6).toFixed(1)} MB），記得再複製一份到別的地方`, 7000); } catch (err) { toast('備份失敗：' + err.message, 6000); }
+    pw = ''; if (S.view === 'home') renderHome();
+  }
+
+  // 太久沒動自動上鎖：最後 1 分鐘在畫面上方提醒，動一下就取消。上鎖 = 重新載入（金鑰和資料都從記憶體清掉）
+  const LOCK_MIN = [5, 10, 15, 30, 60, 0];
+  const lockMin = () => { const m = store.get('autoLock', 15); return LOCK_MIN.includes(m) ? m : 15; };
+  let lastAct = Date.now(), locking = false;
+  const lockable = () => !!S.vault && !S.locked && !S.demo && lockMin() > 0;
+  const lockHold = () => (busy > 0 && Date.now() - busyAt < 600000) || document.body.classList.contains('presenting'); // 正在匯入／存檔、或開會投影：先不鎖
+  function lockTick() {
+    const bar = $('#lockWarn'); if (!bar || locking) return;
+    if (!lockable()) { bar.hidden = true; return; }
+    if (lockHold()) { lastAct = Date.now(); bar.hidden = true; return; }
+    const left = lockMin() * 60000 - (Date.now() - lastAct);
+    if (left <= 0) { autoLock(); return; }
+    bar.hidden = left > 60000;
+    if (left <= 60000) bar.textContent = `太久沒動，${Math.ceil(left / 1000)} 秒後自動上鎖。動一下滑鼠或點一下畫面就取消。`;
+  }
+  function lockActive() { // 先看是不是已經超過時間（電腦睡眠、手機切回來），超過就上鎖，不能因為點了一下就重新計時
+    if (locking) return;
+    if (lockable() && !lockHold() && Date.now() - lastAct >= lockMin() * 60000) { autoLock(); return; }
+    lastAct = Date.now(); const bar = $('#lockWarn'); if (bar && !bar.hidden) bar.hidden = true;
+  }
+  async function autoLock() {
+    if (locking) return; locking = true;
+    $('.shell').hidden = true; $('#drawer').hidden = true; if ($('#dlg').open) $('#dlg').close(); // 先把畫面蓋掉，再存檔
+    try {
+      const dr = Inv.draft(S); // 盤點打到一半的數字
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // 正在打的那一格也算數
+      if (dr) await saveInv({ draft: dr });
+      if (recvTimer) await saveRecv(true);
+      for (let i = 0; i < 100 && (busy > 0 || bkBusy); i++) await new Promise((r) => setTimeout(r, 100));
+    } catch (e) { console.warn('上鎖前存檔失敗'); }
+    try { sessionStorage.setItem('dv.back', S.view); } catch (e) { /* 開鎖後回主選單 */ }
+    location.reload();
+  }
+  function bindAutoLock() {
+    ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach((ev) => window.addEventListener(ev, lockActive, { capture: true, passive: true }));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) lockTick(); });
+    window.addEventListener('pageshow', lockTick);
+    setInterval(lockTick, 1000);
+    const sel = $('#autoLock');
+    sel.innerHTML = LOCK_MIN.map((m) => `<option value="${m}">${m ? `${m} 分鐘沒動就上鎖` : '不要自動上鎖'}</option>`).join('');
+    sel.value = String(lockMin());
+    sel.addEventListener('change', () => { store.set('autoLock', +sel.value); lastAct = Date.now(); toast(+sel.value ? `${sel.value} 分鐘沒動就會自動上鎖` : '已關閉自動上鎖'); });
+  }
+  window.__idle = (ms) => { lastAct = Date.now() - ms; lockTick(); }; // 測試用
+  window.__act = lockActive;
+
+  // 首頁：每一份資料到哪一天（日期打錯、比今天還晚的不算）
+  function latestDay(dates) {
+    const n = new Date(), today = (n.getFullYear() - 1911) * 10000 + (n.getMonth() + 1) * 100 + n.getDate();
+    let m = 0; for (let i = 0; i < dates.length; i++) { const d = dates[i]; if (d > m && d <= today) m = d; }
+    return m;
+  }
+  const rocGap = (d) => dayGap(new Date(Math.floor(d / 10000) + 1911, Math.floor(d / 100) % 100 - 1, d % 100).getTime());
+  function homeInfo() {
+    const cell = (k, v, d, cls = '', act = '') => `<${act ? `button type="button" data-act="${act}"` : 'div'} class="hi ${cls}"><small>${k}</small><b>${esc(v)}</b><span>${esc(d)}</span></${act ? 'button' : 'div'}>`;
+    const upto = (k, dates, maxYm) => { const d = latestDay(dates); if (!d) return cell(k, ymLabel(maxYm), '沒有實際日期'); const g = rocGap(d); return cell(k, dayLabel(d), agoText(g), g > 40 ? 'warn' : ''); };
+    const R = S.meta && S.meta.recv ? S.meta.recv.rows : [], p = packState();
+    return upto('銷售資料到', S.E.ds.num.date, S.E.maxYm) +
+      (S.BE ? upto('進貨資料到', S.BE.c.date, S.BE.maxYm) : '') +
+      (R.length ? cell('應收登記到', ymLabel(Math.max(...R.map((r) => r.ym))), '帳款月份') : '') +
+      (S.demo ? '' : cell('上次備份', p.v, p.d + '・按這裡備份', p.cls, 'backup'));
+  }
+
   // ---------- CSV ----------
   // ---------- 應收帳款（js/recv.js）----------
   // 資料放在 S.meta.recv，跟銷售資料一起加密存檔；每次修改後 0.8 秒存一次（離開頁面前也會存）
@@ -203,7 +313,7 @@
       if (!S.raw) return;
       S.raw = Dataset.withMeta(S.raw, S.meta);
       if (S.demo || !S.vault) return;
-      recvSaving = Dataset.Vault.save(S.vault, S.raw); await recvSaving; recvSaving = null;
+      recvSaving = saveVault(S.vault, S.raw); await recvSaving; recvSaving = null;
       const n = document.getElementById('recvSaved'); if (n) n.textContent = '已加密儲存 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
       await runBackup(false);
     };
@@ -360,9 +470,9 @@
   function renderHome() {
     const has = !!S.E;
     const pend = has ? Recv.carryPending(recvCtx(), Infinity).filter((h) => !h.done) : []; // 上期未結清（不足、保留、溢入）還沒帶進下個月的
-    const R = S.meta && S.meta.recv ? S.meta.recv.rows : [];
-    const lastYm = R.length ? Math.max(...R.map((r) => r.ym)) : 0;
-    $('#homeSub').textContent = has ? (S.demo ? '目前看的是示範資料（假的）' : `銷售資料到 ${ymLabel(S.E.maxYm)}${lastYm ? `，應收帳款登記到 ${ymLabel(lastYm)}` : ''}${S.BE ? `，進貨資料到 ${ymLabel(S.BE.maxYm)}` : ''}`) : '還沒有載入資料，先到「資料與設定」匯入。';
+    $('#homeSub').textContent = has ? (S.demo ? '目前看的是示範資料（假的）' : '') : '還沒有載入資料，先到「資料與設定」匯入。';
+    $('#homeInfo').hidden = !has; $('#homeInfo').innerHTML = has ? homeInfo() : '';
+    $('#homeInfo').onclick = (e) => { if (e.target.closest('[data-act=backup]')) backupNow(); };
     const SALES = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="17" width="5" height="11" rx="1.5"/><rect x="11.5" y="10" width="5" height="18" rx="1.5"/><rect x="19" y="5" width="5" height="23" rx="1.5"/><path d="M26 21h3v7h-3z" opacity=".5"/></svg>';
     const AR = '<svg viewBox="0 0 32 32" aria-hidden="true"><text x="16" y="25" text-anchor="middle" font-size="26" font-weight="800" font-family="Arial, sans-serif">$</text></svg>';
     const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.8a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.4-2.8a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>';
@@ -419,7 +529,7 @@
     S.meta = { ...(S.meta || {}), ...patch };
     if (S.raw) S.raw = Dataset.withMeta(S.raw, S.meta);
     if (S.E && S.E.ds) S.E.ds.meta = S.meta;
-    if (!S.demo && S.vault && S.raw) await Dataset.Vault.save(S.vault, S.raw);
+    if (!S.demo && S.vault && S.raw) await saveVault(S.vault, S.raw);
   }
   // 客戶明細用：這位客戶的信用額度（js/credit.js）
   function creditOf(code) {
@@ -1245,7 +1355,7 @@
     c.push(
       { key: 'big', label: '大類' },
       { key: 'cat', label: '類別' },
-      { key: 'pQty', label: '期間賣出數', n: 1, fmt: 'int', cls: 'per' }, { key: 'pNet', label: '期間淨銷售', n: 1, fmt: 'money', cls: 'per' },
+      { key: 'pQty', label: '期間賣出數', n: 1, fmt: 'qty', cls: 'per' }, { key: 'pNet', label: '期間淨銷售', n: 1, fmt: 'money', cls: 'per' },
       ...(hasPrev ? [{ key: 'pPrev', label: '去年同期', n: 1, fmt: 'money', cls: 'per' }, { key: 'pG', label: '成長', n: 1, render: growthCell, cls: 'per' }] : []),
       { key: 'first', label: '第一筆售出', fmt: 'ym' }, { key: 'last', label: '最近售出', fmt: 'ym' },
       { key: 'tenure', label: '已賣(月)', n: 1, fmt: 'int' },
@@ -1418,9 +1528,9 @@
     const html = kpiHtml([
       { k: '最近售出', v: ymLabel(pr.last), d: `滯銷 ${pr.idle} 個月` },
       { k: '第一筆售出', v: ymLabel(pr.first), d: `已賣 ${pr.tenure} 個月` },
-      { k: '賣出數', v: nf0.format(pr.qty), d: `近 12 個月 ${nf0.format(pr.recentQty)}` },
+      { k: '賣出數', v: fmt.qty(pr.qty), d: `近 12 個月 ${fmt.qty(pr.recentQty)}` },
       { k: '銷貨金額', v: fmt.big(pr.sales), d: `總毛利率 ${fmt.pct(pr.margin)}` },
-      { k: '退貨金額', v: fmt.big(pr.returns), d: `退貨數 ${nf0.format(pr.retQty)}` },
+      { k: '退貨金額', v: fmt.big(pr.returns), d: `退貨數 ${fmt.qty(pr.retQty)}` },
       { k: '購買客戶', v: nf0.format(pr.custs), d: `類別 ${pr.cat}` },
     ]) + `<div class="panel dw-pick"><div class="toolbar"><label class="inline">看哪位客戶 <select id="dwCust"><option value="">全部客戶（${nf0.format(cl.length)} 位）</option>${cl.map((c) => `<option value="${c.ck}">${esc(c.code + ' ' + c.name)}</option>`).join('')}</select></label>
         <label class="inline">期間 <select id="dwPer"><option value="all">全部期間</option><option value="span">${esc(R.label)}</option></select></label></div><p class="hint" id="dwPickSum"></p></div>
@@ -1459,6 +1569,7 @@
   const WORKER_URL = 'js/worker.js?t=' + Date.now();
   function getWorker() { if (!worker) worker = new Worker(WORKER_URL); return worker; }
   function runWorker(msg, transfer, onProgress) {
+    busy++; busyAt = Date.now();
     return new Promise((resolve, reject) => {
       const w = getWorker();
       w.onmessage = (e) => {
@@ -1469,7 +1580,7 @@
       };
       w.onerror = (e) => reject(new Error(e.message || '背景處理失敗'));
       w.postMessage(msg, transfer || []);
-    });
+    }).finally(() => { busy--; });
   }
   function showProgress(pct, text) {
     const p = $('#importProgress'); p.hidden = false;
@@ -1855,7 +1966,7 @@
     if (save) {
       if (S.demo) throw new Error('示範資料不會儲存');
       if (!S.vault) throw new Error('尚未設定開啟密碼');
-      await Dataset.Vault.save(S.vault, buf); // 只存加密後的內容
+      await saveVault(S.vault, buf); // 只存加密後的內容
     }
     S.raw = buf;
     S.E = new Engine(Dataset.hydrate(raw, S.meta, { ymMode: S.ymMode }));
@@ -1992,13 +2103,8 @@
       if (!pw && !btn.dataset.sure) { btn.dataset.sure = '1'; btn.textContent = '不設密碼，再按一次匯出'; toast('沒有密碼的話，拿到檔案的人都能看到資料'); setTimeout(() => { delete btn.dataset.sure; btn.textContent = '匯出資料包'; }, 6000); return; }
       delete btn.dataset.sure; btn.textContent = '匯出資料包';
       toast('正在壓縮…');
-      const copy = S.raw.slice(0);
-      const d = await runWorker({ type: 'pack', buf: copy, password: pw }, [copy]);
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([d.pack], { type: 'application/octet-stream' }));
-      a.download = 'pack.dvp'; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      toast(`已匯出資料包（${(d.pack.byteLength / 1e6).toFixed(1)} MB）`);
+      const size = await exportPack(pw, 'pack.dvp');
+      toast(`已匯出資料包（${(size / 1e6).toFixed(1)} MB）`);
     });
     const fp = $('#filePack');
     $('#pickPack').addEventListener('click', () => fp.click());
@@ -2008,8 +2114,9 @@
       const b = $('#clearData');
       if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '確定要清除？再按一次'; setTimeout(() => { delete b.dataset.sure; b.textContent = '清除這台裝置上的資料'; }, 5000); return; }
       delete b.dataset.sure; b.textContent = '清除這台裝置上的資料';
-      await Dataset.Vault.clear(); Dataset.idbDel(BK_HANDLE).catch(() => {}); bkHandle = null; S.E = null; S.raw = null; S.vault = null; S.meta = null; $('#brandSub').textContent = '尚未載入資料'; renderData(); toast('已清除這台裝置上的資料');
+      await Dataset.Vault.clear(); store.set('bk', null); store.set('chg', 0); Dataset.idbDel(BK_HANDLE).catch(() => {}); bkHandle = null; S.E = null; S.raw = null; S.vault = null; S.meta = null; $('#brandSub').textContent = '尚未載入資料'; renderData(); toast('已清除這台裝置上的資料');
     });
+    $('#backupNow').addEventListener('click', backupNow);
     $('#lockNow').addEventListener('click', () => location.reload()); // 金鑰只在記憶體中，重新載入就會上鎖
     $('#changePw').addEventListener('click', async () => {
       if (demoBlock()) return;
@@ -2046,7 +2153,7 @@
       appPw = v.pw;
     }
     S.vault = await Dataset.Vault.create(appPw); appPw = null;
-    await loadBuffer(d.buf, { save: true });
+    await loadBuffer(d.buf, { save: true }); markPack('open'); // 這份資料本來就有一個資料包檔案
     $('#openPw').value = '';
     toast(pw ? '資料包已載入。之後開啟軟體，請輸入資料包的密碼' : '資料包已載入', 5000); go('overview');
     return true;
@@ -2132,7 +2239,7 @@
       reset.onclick = async () => {
         if (!reset.dataset.sure) { reset.dataset.sure = '1'; reset.textContent = '確定要清除？再按一次'; setTimeout(() => { delete reset.dataset.sure; reset.textContent = '清除資料，重新開始'; }, 5000); return; }
         delete reset.dataset.sure;
-        await Dataset.Vault.clear(); Dataset.idbDel(BK_HANDLE).catch(() => {}); bkHandle = null;
+        await Dataset.Vault.clear(); store.set('bk', null); store.set('chg', 0); Dataset.idbDel(BK_HANDLE).catch(() => {}); bkHandle = null;
         S.E = null; S.raw = null; S.vault = null; S.meta = null;
         done();
         toast('已清除。電腦請重新匯入 Excel；手機請重新開啟資料包', 6000);
@@ -2143,7 +2250,7 @@
   // ---------- 啟動 ----------
   async function boot() {
     setTheme(document.documentElement.dataset.theme || 'indigo');
-    bindPivot(); bindCustomers(); bindProducts(); bindData(); bindReport(); bindReps();
+    bindPivot(); bindCustomers(); bindProducts(); bindData(); bindReport(); bindReps(); bindAutoLock();
     $('#tdDay').addEventListener('change', (e) => { S.today.date = +e.target.value; renderToday(); });
     $('#demoStart').addEventListener('click', () => { startDemo().catch((e) => toast('示範資料載入失敗：' + e.message)); });
     $('#demoExit').addEventListener('click', exitDemo);
@@ -2158,9 +2265,10 @@
       if (S.view === 'dashboard') renderDashboard();
       if (S.view === 'report' && S.reportRedraw) S.reportRedraw();
     }, 200); });
-    const start = 'home'; // 打開 App 一律先到主選單（2026-11-18 使用者要求；沒有資料時 go() 會改到資料與設定）
+    let back = ''; try { back = sessionStorage.getItem('dv.back') || ''; sessionStorage.removeItem('dv.back'); } catch (e) { /* 沒有就回主選單 */ }
+    const start = back || 'home'; // 自動上鎖的，開鎖後回到原本那一頁；其他情況： 打開 App 一律先到主選單（2026-11-18 使用者要求；沒有資料時 go() 會改到資料與設定）
     try {
-      if (await Dataset.Vault.exists()) await lockScreen('unlock');
+      if (await Dataset.Vault.exists()) { const un = lockScreen('unlock'); if (back) $('#lockSub').textContent = '太久沒動，已自動上鎖。請輸入開啟密碼，會回到原本那一頁。'; await un; lastAct = Date.now(); }
       else {
         const legacy = await Dataset.Vault.legacy(); // 舊版存下的未加密資料：先設定密碼加密
         if (legacy) await lockScreen('setup', legacy);

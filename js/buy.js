@@ -239,7 +239,7 @@
     const cols = [
       { key: 'vend', label: '廠商代號' }, { key: 'name', label: '廠商名' },
       { key: 'net', label: '淨進貨', n: 1, fmt: 'money' }, ...(has ? [{ key: 'prev', label: '去年同期', n: 1, fmt: 'money' }, { key: 'g', label: '成長', n: 1, get: (v) => (v.prev ? (v.net - v.prev) / Math.abs(v.prev) : null), render: (v) => growth(v.net, v.prev, fmt) }] : []),
-      { key: 'inP', label: '進貨件數', n: 1, fmt: 'int' }, { key: 'bkA', label: '退回廠商', n: 1, fmt: 'money' }, { key: 'retRate', label: '退回比例', n: 1, fmt: 'pct' },
+      { key: 'inP', label: '進貨件數', n: 1, fmt: 'qty' }, { key: 'bkA', label: '退回廠商', n: 1, fmt: 'money' }, { key: 'retRate', label: '退回比例', n: 1, fmt: 'pct' },
       { key: 'avg', label: '平均每件', n: 1, fmt: 'money2' }, { key: 'orders', label: '進貨單', n: 1, fmt: 'int' }, { key: 'top', label: '進最多的款號' },
       { key: 'last', label: '最近進貨', render: (v) => esc(v.last ? root.EngineMeta.dayLabel(v.last) : root.EngineMeta.ymLabel(v.lastYm)) },
     ];
@@ -266,7 +266,7 @@
     const by = BE.byYm({ ymFrom: m24[0], ymTo: m24[23] }, dims);
     Charts.render($('#bdTrend'), { type: 'bar', labels: m24.map(root.EngineMeta.ymLabel), series: [{ name: '淨進貨', cls: X.colorOf('vend', vend), values: m24.map((v) => (by.get(v) || {}).net || 0) }], fmt: fmt.money, axisFmt: fmt.axis });
     const st = [...BE.group(R.f, dims, (i) => BE.style[i]).values()].sort((a, b) => b.net - a.net);
-    X.table($('#bdStyles'), [{ key: 'key', label: '款號' }, { key: 'inP', label: '進貨件數', n: 1, fmt: 'int' }, { key: 'net', label: '淨進貨', n: 1, fmt: 'money' }, { key: 'avg', label: '平均每件', n: 1, fmt: 'money2' }, { key: 'bkP', label: '退回件數', n: 1, fmt: 'int' }],
+    X.table($('#bdStyles'), [{ key: 'key', label: '款號' }, { key: 'inP', label: '進貨件數', n: 1, fmt: 'qty' }, { key: 'net', label: '淨進貨', n: 1, fmt: 'money' }, { key: 'avg', label: '平均每件', n: 1, fmt: 'money2' }, { key: 'bkP', label: '退回件數', n: 1, fmt: 'qty' }],
       st, { limit: 30, onRow: (a) => openStyle(X, a.key) });
     orderTable(X, $('#bdOrders'), BE.orders(null, dims).sort((a, b) => (b.date || b.ym * 100) - (a.date || a.ym * 100)), 15, false);
   }
@@ -323,9 +323,9 @@
     const hasSold = list.some((v) => v.sold != null);
     const cols = [
       { key: 'style', label: '款號' }, { key: 'cat', label: '類別' }, { key: 'vend', label: '廠商' },
-      { key: 'net', label: '淨進貨', n: 1, fmt: 'money' }, { key: 'inP', label: '進貨件數', n: 1, fmt: 'int' }, { key: 'bkP', label: '退回件數', n: 1, fmt: 'int' },
+      { key: 'net', label: '淨進貨', n: 1, fmt: 'money' }, { key: 'inP', label: '進貨件數', n: 1, fmt: 'qty' }, { key: 'bkP', label: '退回件數', n: 1, fmt: 'qty' },
       { key: 'avg', label: '平均每件', n: 1, fmt: 'money2' }, { key: 'chg', label: '成本變化', n: 1, render: chgCell },
-      ...(hasSold ? [{ key: 'sold', label: '同期淨賣出', n: 1, fmt: 'int' }, { key: 'gap', label: '進 − 賣', n: 1, render: (v) => (v.gap == null ? '—' : `<span class="${v.gap < 0 ? 'down' : ''}">${fmt.int(v.gap)}</span>`) }] : []),
+      ...(hasSold ? [{ key: 'sold', label: '同期淨賣出', n: 1, fmt: 'qty' }, { key: 'gap', label: '進 − 賣', n: 1, render: (v) => (v.gap == null ? '—' : `<span class="${v.gap < 0 ? 'down' : ''}">${fmt.qty(v.gap)}</span>`) }] : []),
       { key: 'last', label: '最近進貨', render: (v) => esc(v.last ? root.EngineMeta.dayLabel(v.last) : root.EngineMeta.ymLabel(v.lastYm)) },
     ];
     X.table($('#bpTable'), cols, list, { sort: S.buyP.sort, onSort: (k) => { S.buyP.sort = X.toggleSort(S.buyP.sort, k); renderProd(X); }, onRow: (v) => openStyle(X, v.style), empty: '沒有符合的款號' });
@@ -341,7 +341,7 @@
     const T = BE.total(R.f, dims), A = BE.total(null, dims);
     X.openDrawer(style, '款號', X.kpiHtml([
       { k: '這段期間淨進貨', v: fmt.big(T.net), d: esc(R.label) },
-      { k: '進貨件數', v: fmt.big(T.inP), d: `退回 ${fmt.int(T.bkP)} 件` },
+      { k: '進貨件數', v: fmt.big(T.inP), d: `退回 ${fmt.qty(T.bkP)} 件` },
       { k: '平均每件', v: T.avg == null ? '—' : fmt.money2(T.avg), d: `全部期間 ${A.avg == null ? '—' : fmt.money2(A.avg)}` },
     ]) + `<div class="panel"><div class="panel-head"><h2>每月進貨件數${X.soldByStyle(R) ? '和賣出件數' : ''}（近 24 個月）</h2></div><p class="hint">${X.soldByStyle(R) ? '長條是進貨件數，線是同月淨賣出件數（銷售分析的資料），單位都是件。' : ''}</p><div class="chart" id="bdTrend"></div></div>
       <div class="grid2"><div class="panel"><div class="panel-head"><h2>尺寸 <span class="linked">${esc(R.label)}</span></h2></div><div id="bdSize"></div></div>
@@ -350,16 +350,16 @@
     const m24 = []; for (let v = addM(BE.maxYm, -23); v <= BE.maxYm; v = addM(v, 1)) m24.push(v);
     const by = BE.byYm({ ymFrom: m24[0], ymTo: m24[23] }, dims);
     const sold = X.soldMonthly(style, m24);
-    Charts.render($('#bdTrend'), { type: sold ? 'combo' : 'bar', labels: m24.map(root.EngineMeta.ymLabel), series: [{ name: '進貨件數', kind: 'bar', cls: 'c1', values: m24.map((v) => (by.get(v) || {}).inP || 0) }, ...(sold ? [{ name: '淨賣出件數', kind: 'line', cls: 'c3', values: sold }] : [])], fmt: fmt.int, axisFmt: fmt.axis });
+    Charts.render($('#bdTrend'), { type: sold ? 'combo' : 'bar', labels: m24.map(root.EngineMeta.ymLabel), series: [{ name: '進貨件數', kind: 'bar', cls: 'c1', values: m24.map((v) => (by.get(v) || {}).inP || 0) }, ...(sold ? [{ name: '淨賣出件數', kind: 'line', cls: 'c3', values: sold }] : [])], fmt: fmt.qty, axisFmt: fmt.axis });
     const D = root.Dataset;
     const sz = [...BE.group(R.f, dims, (i) => BE.size[i]).values()].sort((a, b) => D.sizeRank(a.key === '（無尺寸）' ? '' : a.key) - D.sizeRank(b.key === '（無尺寸）' ? '' : b.key));
-    Charts.donut($('#bdSize'), { items: sz.map((a) => ({ label: a.key, value: a.inP })), fmt: (v) => fmt.int(v) + ' 件', title: '尺寸', sort: false });
+    Charts.donut($('#bdSize'), { items: sz.map((a) => ({ label: a.key, value: a.inP })), fmt: (v) => fmt.qty(v) + ' 件', title: '尺寸', sort: false });
     const vs = [...BE.group(R.f, dims, (i) => BE.c.vend[i]).values()].sort((a, b) => b.inA - a.inA);
-    Charts.hbars($('#bdVend'), { rows: vs.map((a) => ({ label: BE.vendLabel(a.key), value: a.net, cls: X.colorOf('vend', a.key), v: a.key, note: `${fmt.int(a.inP)} 件` })), fmt: fmt.big, onClick: (x) => openVendor(X, x.v) });
+    Charts.hbars($('#bdVend'), { rows: vs.map((a) => ({ label: BE.vendLabel(a.key), value: a.net, cls: X.colorOf('vend', a.key), v: a.key, note: `${fmt.qty(a.inP)} 件` })), fmt: fmt.big, onClick: (x) => openVendor(X, x.v) });
     const os = BE.orders(null, dims).filter((o) => !o.src).sort((a, b) => (b.date || b.ym * 100) - (a.date || a.ym * 100));
     X.table($('#bdCost'), [
       { key: 'date', label: '日期', render: (o) => esc(o.date ? root.EngineMeta.dayLabel(o.date) : root.EngineMeta.ymLabel(o.ym)) }, { key: 'ord', label: '單號' },
-      { key: 'vname', label: '廠商', render: (o) => esc(BE.vendLabel(o.vend)) }, { key: 'pcs', label: '件數', n: 1, fmt: 'int' }, { key: 'amt', label: '金額', n: 1, fmt: 'money' },
+      { key: 'vname', label: '廠商', render: (o) => esc(BE.vendLabel(o.vend)) }, { key: 'pcs', label: '件數', n: 1, fmt: 'qty' }, { key: 'amt', label: '金額', n: 1, fmt: 'money' },
       { key: 'u', label: '每件', n: 1, get: (o) => (o.pcs ? o.amt / o.pcs : null), render: (o) => (o.pcs ? fmt.money2(o.amt / o.pcs) : '—') },
     ], os, { limit: 20 });
   }
@@ -370,7 +370,7 @@
     X.table(el, [
       { key: 'date', label: '日期', render: (o) => esc(o.date ? root.EngineMeta.dayLabel(o.date) : root.EngineMeta.ymLabel(o.ym)) }, { key: 'ord', label: '單號' },
       ...(withKind ? [{ key: 'src', label: '種類', render: (o) => (o.src ? '<span class="tag-bk">退回廠商</span>' : '<span class="tag-in">進貨</span>') }] : [{ key: 'src', label: '種類', render: (o) => (o.src ? '<span class="tag-bk">退回</span>' : '進貨') }]),
-      { key: 'vend', label: '廠商', render: (o) => esc(BE.vendLabel(o.vend)) }, { key: 'lines', label: '品項', n: 1, fmt: 'int' }, { key: 'pcs', label: '件數', n: 1, fmt: 'int' }, { key: 'amt', label: '金額', n: 1, fmt: 'money' },
+      { key: 'vend', label: '廠商', render: (o) => esc(BE.vendLabel(o.vend)) }, { key: 'lines', label: '品項', n: 1, fmt: 'int' }, { key: 'pcs', label: '件數', n: 1, fmt: 'qty' }, { key: 'amt', label: '金額', n: 1, fmt: 'money' },
     ], list, { limit, onRow: (o) => openOrder(X, o) });
   }
   function renderOrders(X) {
@@ -396,11 +396,11 @@
   function openOrder(X, o) {
     const { $, fmt, esc } = X, BE = X.S.BE, c = BE.c;
     X.openDrawer((o.src ? '退回廠商 ' : '進貨單 ') + o.ord, `${BE.vendLabel(o.vend)}・${o.date ? root.EngineMeta.dayLabel(o.date) : root.EngineMeta.ymLabel(o.ym)}`,
-      X.kpiHtml([{ k: '金額', v: fmt.money(o.amt), d: o.tot && Math.abs(o.tot - o.amt) >= 1 ? `單上的總額 ${fmt.money(o.tot)}` : '' }, { k: '件數', v: fmt.int(o.pcs), d: `${o.lines} 個品項` }]) +
+      X.kpiHtml([{ k: '金額', v: fmt.money(o.amt), d: o.tot && Math.abs(o.tot - o.amt) >= 1 ? `單上的總額 ${fmt.money(o.tot)}` : '' }, { k: '件數', v: fmt.qty(o.pcs), d: `${o.lines} 個品項` }]) +
       '<div class="panel"><div class="table-wrap" id="bdLines"></div></div>');
     const rows = o.rows.map((i) => ({ ln: c.ln[i], sku: c.sku[i], cat: BE.cat[i], color: c.color[i], qty: c.qty[i], unit: c.unit[i], pcs: BE.pcs[i], cost: c.cost[i], amt: c.amt[i] }));
     X.table($('#bdLines'), [{ key: 'ln', label: '序' }, { key: 'sku', label: '商品代號' }, { key: 'cat', label: '類別' }, { key: 'color', label: '顏色' },
-      { key: 'qty', label: '數量', n: 1, render: (r) => esc(fmt.int(r.qty) + ' ' + (r.unit || '')) }, { key: 'pcs', label: '件數', n: 1, fmt: 'int' }, { key: 'cost', label: '成本', n: 1, fmt: 'money2' }, { key: 'amt', label: '品項總額', n: 1, fmt: 'money' }], rows, { limit: 100 });
+      { key: 'qty', label: '數量', n: 1, render: (r) => esc(fmt.qty(r.qty) + ' ' + (r.unit || '')) }, { key: 'pcs', label: '件數', n: 1, fmt: 'qty' }, { key: 'cost', label: '成本', n: 1, fmt: 'money2' }, { key: 'amt', label: '品項總額', n: 1, fmt: 'money' }], rows, { limit: 100 });
   }
 
   // 工廠（和主畫面圖示同一個：廠房高、兩排窗、煙囪短）

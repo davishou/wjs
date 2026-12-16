@@ -203,7 +203,7 @@
     if (hasPrev) ccols.push({ key: 'prevNet', label: '去年同期', n: 1, fmt: 'money' }, { key: 'x', label: '變化', n: 1, render: (r) => (!r.net && r.prevNet > 0 ? '<span class="down">沒再買</span>' : r.prevNet ? arrow(chg(r.net, r.prevNet)) : '<span class="muted">新</span>') });
     ccols.push({ key: 'margin', label: '總毛利率', n: 1, fmt: 'pct' }, { key: 'last', label: '最近交易', fmt: 'ym' }, { key: 'idle', label: '靜止(月)', n: 1, fmt: 'int' });
     table($('#rsCust'), ccols, custRows, { limit: 30, onRow: (r) => { if (r.info && r.info.ck != null) ctx.openCustomer(r.info); }, empty: '這段期間沒有客戶' });
-    table($('#rsProd'), [{ key: 'label', label: '款號', cls: 'lbl' }, { key: 'net', label: '淨銷售', n: 1, fmt: 'money' }, ...(hasPrev ? [{ key: 'prevNet', label: '去年同期', n: 1, fmt: 'money' }, { key: 'g', label: '變化', n: 1, render: (r) => (r.prevNet ? arrow(chg(r.net, r.prevNet)) : '<span class="muted">新</span>') }] : []), { key: 'qty', label: '賣出數', n: 1, fmt: 'int' }, { key: 'custs', label: '客戶數', n: 1, fmt: 'int' }],
+    table($('#rsProd'), [{ key: 'label', label: '款號', cls: 'lbl' }, { key: 'net', label: '淨銷售', n: 1, fmt: 'money' }, ...(hasPrev ? [{ key: 'prevNet', label: '去年同期', n: 1, fmt: 'money' }, { key: 'g', label: '變化', n: 1, render: (r) => (r.prevNet ? arrow(chg(r.net, r.prevNet)) : '<span class="muted">新</span>') }] : []), { key: 'qty', label: '賣出數', n: 1, fmt: 'qty' }, { key: 'custs', label: '客戶數', n: 1, fmt: 'int' }],
       prodRows, { limit: 15, onRow: (r) => ctx.drill('style', r.code, r.label), empty: '沒有' });
     const ym = yearMonth(dims);
     const trend = root.Period.trend(E, R, dims, 'net');

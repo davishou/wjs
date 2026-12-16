@@ -14,7 +14,7 @@
 
   function settings(meta) {
     const m = (meta && meta.inv) || {};
-    return { counts: m.counts || [], lead: m.lead || {}, defLead: m.defLead || DEF.lead, buffer: m.buffer == null ? DEF.buffer : m.buffer, cover: m.cover || DEF.cover };
+    return { draft: m.draft || null, counts: m.counts || [], lead: m.lead || {}, defLead: m.defLead || DEF.lead, buffer: m.buffer == null ? DEF.buffer : m.buffer, cover: m.cover || DEF.cover };
   }
 
   // 建立庫存：E = 銷售 Engine、BE = 進貨 BuyEngine
@@ -169,7 +169,7 @@
     const T = { q: pos.reduce((t, o) => t + o.q, 0), val: list.reduce((t, o) => t + o.val, 0) };
     const counted = st.filter((a) => a.cntD).length, noCost = pos.filter((o) => o.cost == null).length;
     el.innerHTML = X.kpiHtml([
-      { k: '庫存件數', v: nf0.format(T.q), d: `${nf0.format(st.filter((a) => a.q > 0).length)} 個款號有庫存` },
+      { k: '庫存件數', v: fmt.qty(T.q), d: `${nf0.format(st.filter((a) => a.q > 0).length)} 個款號有庫存` },
       { k: '庫存金額', v: fmt.big(T.val), d: '最近一次的進貨價' + (noCost ? `；${nf0.format(noCost)} 項沒有進價` : '') },
       { k: '帳上負數', v: neg.length ? `<span class="bad">${nf0.format(neg.length)} 項</span>` : '<span class="ok">0 項</span>', d: '起點前就有的貨，盤點後就會正確' },
       { k: '盤點過的款號', v: `${nf0.format(counted)} / ${nf0.format(st.length)}`, d: '到「盤點」輸入' },
@@ -177,13 +177,13 @@
         <div class="panel"><div class="panel-head"><h2>各大類的庫存金額</h2></div><div id="ivBigC"></div></div></div>
       <div class="panel"><div class="panel-head"><h2>款號列表</h2><button class="btn" id="ivCsv">匯出 CSV</button></div><p class="hint">點一列看每個尺寸、顏色。「帳上負數」是起點以前就有的貨（資料裡沒有它的進貨），盤點一次就會變正確。</p><div class="table-wrap" id="ivTable"></div></div>`;
     const top = st.filter((a) => a.val > 0).sort((a, b) => b.val - a.val).slice(0, 15);
-    Charts.hbars(X.$('#ivTop'), { rows: top.map((a) => ({ label: a.style, value: a.val, cls: X.colorOf('big', a.big), s: a.style, note: `${nf0.format(a.q)} 件` })), fmt: fmt.big, limit: 15, onClick: (x) => openStyle(X, I, x.s) });
+    Charts.hbars(X.$('#ivTop'), { rows: top.map((a) => ({ label: a.style, value: a.val, cls: X.colorOf('big', a.big), s: a.style, note: `${fmt.qty(a.q)} 件` })), fmt: fmt.big, limit: 15, onClick: (x) => openStyle(X, I, x.s) });
     const bg = new Map(); pos.forEach((o) => bg.set(o.big, (bg.get(o.big) || 0) + o.val));
     Charts.donut(X.$('#ivBigC'), { items: [...bg.entries()].filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v, cls: X.colorOf('big', k) })), fmt: fmt.big });
     S.inv.sort = S.inv.sort || { key: 'val', dir: -1 };
     const cols = [{ key: 'style', label: '款號' }, { key: 'cat', label: '類別' }, { key: 'vend', label: '廠商', render: (a) => esc(a.vend ? I.vendLabel(a.vend) : '—') },
-      { key: 'q', label: '庫存件數', n: 1, render: (a) => `<span class="${a.q < 0 ? 'bad' : ''}">${fmt.int(a.q)}</span>${a.neg ? ` <span class="tag bad">${a.neg} 項負數</span>` : ''}` },
-      { key: 'val', label: '金額', n: 1, fmt: 'money' }, { key: 's90', label: '近 90 天賣出', n: 1, fmt: 'int' },
+      { key: 'q', label: '庫存件數', n: 1, render: (a) => `<span class="${a.q < 0 ? 'bad' : ''}">${fmt.qty(a.q)}</span>${a.neg ? ` <span class="tag bad">${a.neg} 項負數</span>` : ''}` },
+      { key: 'val', label: '金額', n: 1, fmt: 'money' }, { key: 's90', label: '近 90 天賣出', n: 1, fmt: 'qty' },
       { key: 'days', label: '還能賣幾天', n: 1, render: (a) => daysCell(X, a.days, a.days != null && a.days < 30) },
       { key: 'cntD', label: '最後盤點', render: (a) => (a.cntD ? dayL(a.cntD) : '<span class="muted">未盤點</span>') }];
     const rows = X.sortRows(st.filter((a) => a.q || a.s90), S.inv.sort);
@@ -207,10 +207,10 @@
     const ev = items.flatMap((o) => o.ev.map((e) => ({ ...e, o }))).sort((x, y) => y.d - x.d).slice(0, 60);
     const TN = { in: '進貨', bk: '退回工廠', out: '出貨', ret: '客人退貨', cnt: '盤點' };
     X.openDrawer(`款號 ${style}`, `${a.cat || ''}・${a.vend ? I.vendLabel(a.vend) : '沒有進貨紀錄'}`, X.kpiHtml([
-      { k: '庫存件數', v: fmt.int(a.q) }, { k: '金額', v: fmt.big(a.val) }, { k: '近 90 天賣出', v: fmt.int(a.s90) }, { k: '還能賣', v: a.days == null ? '—' : Math.round(a.days) + ' 天' }]) +
-      `<h3>每個尺寸、顏色的庫存</h3>${grid(X, items, (o) => `<span class="${o.q < 0 ? 'bad' : ''}">${fmt.int(o.q)}</span>${o.cntD ? '<small class="muted"> 盤</small>' : ''}`)}
+      { k: '庫存件數', v: fmt.qty(a.q) }, { k: '金額', v: fmt.big(a.val) }, { k: '近 90 天賣出', v: fmt.qty(a.s90) }, { k: '還能賣', v: a.days == null ? '—' : Math.round(a.days) + ' 天' }]) +
+      `<h3>每個尺寸、顏色的庫存</h3>${grid(X, items, (o) => `<span class="${o.q < 0 ? 'bad' : ''}">${fmt.qty(o.q)}</span>${o.cntD ? '<small class="muted"> 盤</small>' : ''}`)}
       <h3>最近的進出（${ev.length} 筆）</h3><div class="table-wrap"><table class="dt"><thead><tr><th>日期</th><th>種類</th><th>尺寸</th><th>顏色</th><th class="n">件數</th></tr></thead><tbody>
-      ${ev.map((e) => `<tr><td>${dayL(e.d)}</td><td>${TN[e.t]}</td><td>${esc(e.o.size)}</td><td>${esc(e.o.color)}</td><td class="n">${e.t === 'cnt' ? `${fmt.int(e.q)}（差 ${fmt.int(e.diff || 0)}）` : (e.t === 'in' || e.t === 'ret' ? '+' : '−') + fmt.int(e.q)}</td></tr>`).join('')}</tbody></table></div>`);
+      ${ev.map((e) => `<tr><td>${dayL(e.d)}</td><td>${TN[e.t]}</td><td>${esc(e.o.size)}</td><td>${esc(e.o.color)}</td><td class="n">${e.t === 'cnt' ? `${fmt.qty(e.q)}（差 ${fmt.qty(e.diff || 0)}）` : (e.t === 'in' || e.t === 'ret' ? '+' : '−') + fmt.qty(e.q)}</td></tr>`).join('')}</tbody></table></div>`);
   }
 
   // ===== 進銷存 =====
@@ -222,9 +222,9 @@
       <div class="panel"><div class="panel-head"><h2>進銷存表（件）</h2><button class="btn" id="ivFlowCsv">匯出 CSV</button></div><p class="hint">月底 = 月初 + 進貨 − 退回工廠 − 出貨 + 客人退貨 + 盤點調整。第一個月的月初是 0（起點）。</p><div class="table-wrap" id="ivFlowT"></div></div>`;
     Charts.render(X.$('#ivFlowC'), { type: 'combo', labels: last.map((m) => EM().ymLabel(m.ym)), series: [
       { name: '進貨', kind: 'bar', cls: 'total-red', values: last.map((m) => m.in - m.bk) }, { name: '出貨', kind: 'bar', cls: 'total', values: last.map((m) => m.out - m.ret) },
-      { name: '月底庫存', kind: 'line', cls: 'c4', values: last.map((m) => m.close) }], fmt: fmt.int, axisFmt: fmt.axis, title: '每月進銷存' });
-    const cols = [{ key: 'ym', label: '月份', render: (m) => EM().ymLabel(m.ym) }, { key: 'open', label: '月初', n: 1, fmt: 'int' }, { key: 'in', label: '進貨', n: 1, fmt: 'int' }, { key: 'bk', label: '退回工廠', n: 1, fmt: 'int' },
-      { key: 'out', label: '出貨', n: 1, fmt: 'int' }, { key: 'ret', label: '客人退貨', n: 1, fmt: 'int' }, { key: 'adj', label: '盤點調整', n: 1, fmt: 'int' }, { key: 'close', label: '月底', n: 1, render: (m) => `<b>${fmt.int(m.close)}</b>` }];
+      { name: '月底庫存', kind: 'line', cls: 'c4', values: last.map((m) => m.close) }], fmt: fmt.qty, axisFmt: fmt.axis, title: '每月進銷存' });
+    const cols = [{ key: 'ym', label: '月份', render: (m) => EM().ymLabel(m.ym) }, { key: 'open', label: '月初', n: 1, fmt: 'qty' }, { key: 'in', label: '進貨', n: 1, fmt: 'qty' }, { key: 'bk', label: '退回工廠', n: 1, fmt: 'qty' },
+      { key: 'out', label: '出貨', n: 1, fmt: 'qty' }, { key: 'ret', label: '客人退貨', n: 1, fmt: 'qty' }, { key: 'adj', label: '盤點調整', n: 1, fmt: 'qty' }, { key: 'close', label: '月底', n: 1, render: (m) => `<b>${fmt.qty(m.close)}</b>` }];
     X.table(X.$('#ivFlowT'), cols, M.slice().reverse());
     X.$('#ivFlowCsv').onclick = () => X.downloadCsv('進銷存.csv', cols.map((c) => c.label), M.map((m) => cols.map((c) => (c.key === 'ym' ? EM().ymLabel(m.ym) : m[c.key]))));
     window.__invFlow = M.length ? M[M.length - 1].close : 0;
@@ -239,8 +239,8 @@
       <div class="table-wrap" id="ivLowT"></div></div>`;
     S.inv.lsort = S.inv.lsort || { key: 'days', dir: 1 };
     const cols = [{ key: 'style', label: '款號' }, { key: 'size', label: '尺寸' }, { key: 'color', label: '顏色' }, { key: 'vend', label: '廠商', render: (o) => esc(o.vend ? I.vendLabel(o.vend) : '—') },
-      { key: 'q', label: '庫存', n: 1, render: (o) => `<span class="${o.q <= 0 ? 'bad' : ''}">${fmt.int(o.q)}</span>` }, { key: 's90', label: '近 90 天賣出', n: 1, fmt: 'int' },
-      { key: 'days', label: '還能賣', n: 1, render: (o) => daysCell(X, o.days, true) }, { key: 'lead', label: '交貨天數', n: 1, render: (o) => o.lead + ' 天' }, { key: 'suggest', label: '建議補', n: 1, render: (o) => `<b>${fmt.int(o.suggest)}</b> 件` }];
+      { key: 'q', label: '庫存', n: 1, render: (o) => `<span class="${o.q <= 0 ? 'bad' : ''}">${fmt.qty(o.q)}</span>` }, { key: 's90', label: '近 90 天賣出', n: 1, fmt: 'qty' },
+      { key: 'days', label: '還能賣', n: 1, render: (o) => daysCell(X, o.days, true) }, { key: 'lead', label: '交貨天數', n: 1, render: (o) => o.lead + ' 天' }, { key: 'suggest', label: '建議補', n: 1, render: (o) => `<b>${fmt.qty(o.suggest)}</b> 件` }];
     X.table(X.$('#ivLowT'), cols, X.sortRows(low, S.inv.lsort), { limit: 50, sort: S.inv.lsort, onSort: (k) => { S.inv.lsort = X.toggleSort(S.inv.lsort, k); tLow(X, I, el, list); }, onRow: (o) => openStyle(X, I, o.style), empty: '目前沒有要補貨的。' });
     X.$('#ivLowCsv').onclick = () => X.downloadCsv('補貨提醒.csv', ['款號', '尺寸', '顏色', '商品代號', '廠商', '庫存', '近90天賣出', '還能賣幾天', '交貨天數', '建議補貨件數'],
       low.map((o) => [o.style, o.size, o.color, o.sku, o.vend ? I.vendLabel(o.vend) : '', o.q, o.s90, o.days == null ? '' : Math.round(o.days), o.lead, o.suggest]));
@@ -258,12 +258,12 @@
       <div class="panel"><div class="panel-head"><h2>滯銷</h2></div><p class="hint">有庫存、但近 90 天沒賣出（或退回比賣出多）的款號：<b>${nf0.format(slow.length)}</b> 個，金額 <b>${fmt.big(slow.reduce((t, a) => t + a.val, 0))}</b>。</p><div class="table-wrap" id="ivSlowT"></div></div></div>
       <div class="panel"><div class="panel-head"><h2>放超過 180 天的款號</h2></div><div class="table-wrap" id="ivOldT"></div></div>`;
     Charts.render(X.$('#ivAgeC'), { type: 'bar', labels: AGE.map((x) => x[1]), series: [{ name: '金額', cls: 'c4', values: val }], fmt: fmt.money, axisFmt: fmt.axis, title: '庫齡' });
-    const cols = [{ key: 'style', label: '款號' }, { key: 'cat', label: '類別' }, { key: 'q', label: '庫存', n: 1, fmt: 'int' }, { key: 'val', label: '金額', n: 1, fmt: 'money' },
+    const cols = [{ key: 'style', label: '款號' }, { key: 'cat', label: '類別' }, { key: 'q', label: '庫存', n: 1, fmt: 'qty' }, { key: 'val', label: '金額', n: 1, fmt: 'money' },
       { key: 'oldest', label: '最久放了', n: 1, render: (a) => (a.oldest == null ? '—' : nf0.format(a.oldest) + ' 天') }, { key: 'lastOutD', label: '最後出貨', render: (a) => dayL(a.lastOutD) }];
     X.table(X.$('#ivSlowT'), cols, slow.sort((a, b) => b.val - a.val), { limit: 30, onRow: (a) => openStyle(X, I, a.style), empty: '沒有滯銷的款號。' });
     const old = st.map((a) => ({ ...a, old: a.ages[2] + a.ages[3] })).filter((a) => a.old > 0).sort((a, b) => b.old - a.old);
-    X.table(X.$('#ivOldT'), [{ key: 'style', label: '款號' }, { key: 'cat', label: '類別' }, { key: 'vend', label: '廠商', render: (a) => esc(a.vend ? I.vendLabel(a.vend) : '—') }, { key: 'q', label: '庫存', n: 1, fmt: 'int' },
-      { key: 'old', label: '超過 180 天的件數', n: 1, fmt: 'int' }, { key: 's90', label: '近 90 天賣出', n: 1, fmt: 'int' }, { key: 'oldest', label: '最久放了', n: 1, render: (a) => nf0.format(a.oldest) + ' 天' }],
+    X.table(X.$('#ivOldT'), [{ key: 'style', label: '款號' }, { key: 'cat', label: '類別' }, { key: 'vend', label: '廠商', render: (a) => esc(a.vend ? I.vendLabel(a.vend) : '—') }, { key: 'q', label: '庫存', n: 1, fmt: 'qty' },
+      { key: 'old', label: '超過 180 天的件數', n: 1, fmt: 'qty' }, { key: 's90', label: '近 90 天賣出', n: 1, fmt: 'qty' }, { key: 'oldest', label: '最久放了', n: 1, render: (a) => nf0.format(a.oldest) + ' 天' }],
     old, { limit: 50, onRow: (a) => openStyle(X, I, a.style), empty: '沒有放超過 180 天的。' });
     window.__invAge = { slow: slow.length, old: old.length };
   }
@@ -323,9 +323,9 @@
       { key: 'idle', label: '多久沒動', n: 1, render: (r) => `<span class="${r.f.year ? 'bad' : r.f.half ? 'soon' : ''}">${dd(r.idle)}</span>` },
       { key: 'lastOut', label: '最後出貨', render: (r) => dayL(r.lastOut) }, { key: 'lastIn', label: '最後進貨', render: (r) => dayL(r.lastIn) },
       { key: 'o12', label: '近一年出貨天數', n: 1, render: (r) => `<span class="${r.f.rare ? 'soon' : ''}">${nf0.format(r.o12)}</span>` },
-      { key: 'q12', label: '近一年件數', n: 1, fmt: 'int' },
+      { key: 'q12', label: '近一年件數', n: 1, fmt: 'qty' },
       { key: 'c12', label: '近一年客戶數', n: 1, render: (r) => `<span class="${r.f.few ? 'soon' : ''}">${nf0.format(r.c12)}</span><small class="muted">前一年 ${nf0.format(r.c24)}</small>` },
-      ...(I ? [{ key: 'stock', label: '帳上庫存', n: 1, render: (r) => (r.stock == null ? '—' : fmt.int(r.stock)) }] : [])];
+      ...(I ? [{ key: 'stock', label: '帳上庫存', n: 1, render: (r) => (r.stock == null ? '—' : fmt.qty(r.stock)) }] : [])];
     X.table(X.$('#idTable'), cols, rows, { limit: 100, sort: F.sort, onSort: (k) => { F.sort = X.toggleSort(F.sort, k); tIdle(X, I, el); }, onRow: (r) => openIdle(X, r, D), empty: '沒有符合的款號' });
     el.querySelector('.idle-f').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { F.f = b.dataset.f; tIdle(X, I, el); } };
     X.$('#idCsv').onclick = () => X.downloadCsv('多久沒動.csv', ['款號', '類別', '大類', '開始賣', '多久沒動(天)', '最後出貨', '最後進貨', '近一年出貨天數', '近一年件數', '近一年客戶數', '前一年客戶數', '帳上庫存'],
@@ -347,10 +347,10 @@
     }
     const L = [...m.values()].sort((a, b) => b.last - a.last);
     X.openDrawer(`款號 ${r.style}`, `${r.cat || ''}・${r.idle == null ? '' : '已經 ' + nf0.format(r.idle) + ' 天沒動'}`, X.kpiHtml([
-      { k: '開始賣', v: !r.first ? '—' : r.early ? `${D.y0 + 1911} 以前` : String(r.startY + 1911) }, { k: '近一年出貨', v: nf0.format(r.o12) + ' 天', d: fmt.int(r.q12) + ' 件' },
+      { k: '開始賣', v: !r.first ? '—' : r.early ? `${D.y0 + 1911} 以前` : String(r.startY + 1911) }, { k: '近一年出貨', v: nf0.format(r.o12) + ' 天', d: fmt.qty(r.q12) + ' 件' },
       { k: '近一年客戶', v: nf0.format(r.c12) + ' 位', d: `前一年 ${nf0.format(r.c24)} 位` }, { k: '最後出貨', v: dayL(r.lastOut) }]) +
       `<h3>買過這款的客戶（${nf0.format(L.length)} 位，最近買的在上面）</h3><div class="table-wrap"><table class="dt"><thead><tr><th>代號</th><th>客戶</th><th>最後一次</th><th class="n">近一年天數</th><th class="n">近一年件數</th><th class="n">前一年件數</th></tr></thead><tbody>
-      ${L.slice(0, 80).map((a) => `<tr><td>${esc(a.code)}</td><td>${esc(a.name)}</td><td>${dayL(a.last)}</td><td class="n">${nf0.format(a.o12.size)}</td><td class="n">${fmt.int(a.q12)}</td><td class="n">${fmt.int(a.q24)}</td></tr>`).join('')}</tbody></table></div>`);
+      ${L.slice(0, 80).map((a) => `<tr><td>${esc(a.code)}</td><td>${esc(a.name)}</td><td>${dayL(a.last)}</td><td class="n">${nf0.format(a.o12.size)}</td><td class="n">${fmt.qty(a.q12)}</td><td class="n">${fmt.qty(a.q24)}</td></tr>`).join('')}</tbody></table></div>`);
   }
 
   // ===== 盤點 =====
@@ -359,6 +359,10 @@
   function tCount(X, I, el) {
     const { S, esc, fmt, nf0 } = X;
     const C = (S.invC = S.invC || { style: '', d: todayRoc() });
+    // 自動上鎖前還沒按「確認盤點」的數字（加密存在 S.meta.inv.draft，見 draft()）：開鎖後放回格子裡
+    const dr = I.st.draft && I.st.draft.vals ? I.st.draft : null;
+    if (dr && !C.style) { C.style = dr.style; C.d = dr.d; }
+    const dv = dr && dr.style === C.style ? dr.vals : {};
     const styles = [...new Set(I.list.map((o) => o.style))].sort((a, b) => String(a).localeCompare(String(b), 'zh-Hant', { numeric: true }));
     const items = C.style ? I.list.filter((o) => o.style === C.style) : [];
     const hist = (I.st.counts || []).slice().sort((a, b) => b.d - a.d || (b.id > a.id ? 1 : -1));
@@ -366,7 +370,7 @@
         <p class="hint">一次盤一個款號就好，不用全部一起盤。輸入實際點到的件數（沒點的格子空著）；確認後，那幾格就從這個數字重新開始算（算在那天營業結束後）。</p>
         <div class="toolbar"><label class="inline">款號 <input id="icStyle" list="icStyles" value="${esc(C.style)}" placeholder="打款號" autocomplete="off"></label><datalist id="icStyles">${styles.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
           <label class="inline">盤點日期 <input id="icDate" value="${esc(EM().dayLabel(C.d))}" size="10" inputmode="numeric"></label></div>
-        <div id="icGrid">${C.style ? (items.length ? grid(X, items, (o) => `<div class="ic-cell"><small class="muted">帳上 ${fmt.int(o.q)}</small><input type="number" inputmode="numeric" min="0" data-k="${esc(o.k)}" placeholder="點到"></div>`) +
+        <div id="icGrid">${C.style ? (items.length ? grid(X, items, (o) => `<div class="ic-cell"><small class="muted">帳上 ${fmt.qty(o.q)}</small><input type="number" inputmode="decimal" step="any" min="0" data-k="${esc(o.k)}" value="${esc(dv[o.k] ?? '')}" placeholder="點到"></div>`) +
           '<p><button class="btn primary" id="icSave">確認盤點</button> <span class="muted" id="icMsg"></span></p>' : `<p class="empty">找不到款號 ${esc(C.style)}。</p>`) : '<p class="empty">先打款號。</p>'}</div></div>
       <div class="panel"><div class="panel-head"><h2>盤點紀錄（${nf0.format(hist.length)} 筆）</h2></div><p class="hint">按「刪除」= 這筆盤點不算，回到原本算的數字。</p><div class="table-wrap" id="icHist"></div></div>`;
     const sIn = X.$('#icStyle');
@@ -380,21 +384,27 @@
       if (d > todayRoc()) { X.toast('盤點日期不能是未來'); return; }
       const byK = new Map(items.map((o) => [o.k, o]));
       let diff = 0;
-      const add = ins.map((x) => { const o = byK.get(x.dataset.k), q = Math.max(0, Math.round(+x.value || 0)); diff += q - o.q; return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), d, k: o.k, q, b: o.q }; });
+      const add = ins.map((x) => { const o = byK.get(x.dataset.k), q = Math.max(0, +x.value || 0); diff += q - o.q; return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), d, k: o.k, q, b: o.q }; });
       // 同一天同一格只留最新的一筆
       const keep = (I.st.counts || []).filter((c) => !add.some((a) => a.k === c.k && a.d === c.d));
-      await X.saveInv({ counts: keep.concat(add) });
-      X.toast(`已記錄 ${add.length} 格，和帳上差 ${diff > 0 ? '+' : ''}${nf0.format(diff)} 件`);
+      await X.saveInv({ counts: keep.concat(add), draft: null });
+      X.toast(`已記錄 ${add.length} 格，和帳上差 ${diff > 0 ? '+' : ''}${fmt.qty(diff)} 件`);
       X.rerender();
     };
     const label = (k) => { const [sku, color] = k.split(SEP); return [sku, color]; };
     X.table(X.$('#icHist'), [{ key: 'd', label: '日期', render: (c) => dayL(c.d) }, { key: 'k', label: '商品代號', render: (c) => esc(label(c.k)[0]) }, { key: 'c', label: '顏色', render: (c) => esc(label(c.k)[1]) },
-      { key: 'b', label: '當時帳上', n: 1, fmt: 'int' }, { key: 'q', label: '點到', n: 1, fmt: 'int' }, { key: 'df', label: '差', n: 1, render: (c) => { const v = c.q - (c.b || 0); return `<span class="${v < 0 ? 'bad' : ''}">${v > 0 ? '+' : ''}${fmt.int(v)}</span>`; } },
+      { key: 'b', label: '當時帳上', n: 1, fmt: 'qty' }, { key: 'q', label: '點到', n: 1, fmt: 'qty' }, { key: 'df', label: '差', n: 1, render: (c) => { const v = c.q - (c.b || 0); return `<span class="${v < 0 ? 'bad' : ''}">${v > 0 ? '+' : ''}${fmt.qty(v)}</span>`; } },
       { key: 'x', label: '', render: (c) => `<button class="btn sm" data-del="${esc(c.id)}">刪除</button>` }], hist, { limit: 50, empty: '還沒有盤點過。' });
     X.$('#icHist').onclick = async (e) => {
       const b = e.target.closest('[data-del]'); if (!b) return;
       await X.saveInv({ counts: I.st.counts.filter((c) => c.id !== b.dataset.del) }); X.toast('已刪除這筆盤點'); X.rerender();
     };
+  }
+
+  // 盤點打到一半（還沒按確認）的內容；沒有就 null
+  function draft(S) {
+    const vals = {}; document.querySelectorAll('#icGrid input[data-k]').forEach((x) => { if (x.value !== '') vals[x.dataset.k] = x.value; });
+    return Object.keys(vals).length && S.invC ? { style: S.invC.style, d: S.invC.d, vals } : null;
   }
 
   // ===== 交貨天數 =====
@@ -423,5 +433,5 @@
     };
   }
 
-  root.Inv = { build, byStyle, monthly, render, idleData, ICON, SEP, parseRoc, PAGES };
+  root.Inv = { draft, build, byStyle, monthly, render, idleData, ICON, SEP, parseRoc, PAGES };
 })(window);

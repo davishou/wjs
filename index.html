@@ -107,6 +107,7 @@
           <g clip-path="url(#hlText)"><rect class="hl-sweep" x="-60" y="0" width="40" height="120" fill="url(#hlShine)" transform="skewX(-20)"/></g>
           <g class="hl-spark" fill="#fff"><path d="M88 30l1.6 4.4L94 36l-4.4 1.6L88 42l-1.6-4.4L82 36l4.4-1.6z"/><path class="s2" d="M31 84l1 2.8 2.8 1-2.8 1-1 2.8-1-2.8-2.8-1 2.8-1z"/><path class="s3" d="M70 26l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></g>
         </svg><h1>要做什麼？</h1><p class="sub" id="homeSub"></p></div>
+        <div class="home-info" id="homeInfo" hidden></div>
         <div class="home-body"><div class="apps" id="homeApps"></div>
           <aside class="mini-apps"><h3>更多功能</h3><div id="homeMini"></div></aside></div>
       </div>
@@ -358,6 +359,12 @@
       </div>
 
       <div class="panel">
+        <div class="panel-head"><h2>備份全部資料</h2></div>
+        <p class="hint">把這台裝置上的<strong>全部資料</strong>（銷售、進貨、收款、盤點、客戶資料、年報、設定）存成一個加密檔案，用開啟密碼上鎖。建議每週一次，並複製一份到別的地方。</p>
+        <div class="row"><button class="btn primary" id="backupNow">備份</button></div>
+      </div>
+
+      <div class="panel">
         <div class="panel-head"><h2>原始檔備份</h2></div>
         <p class="hint">匯入 JMSSAL、JMSSBK 之後，可以把它們<strong>原封不動</strong>（每一欄都在，包括 RECEIVE、PAY）加密成一個備份檔（.dvr），用當時的開啟密碼上鎖，存好就可以把原檔刪掉。要用時在這裡選備份檔、輸入密碼：可以直接匯入網站（不會產生沒加密的檔案），或存回原本的 DBF 檔。</p>
         <input type="file" id="fileBak" accept=".dvr" hidden>
@@ -412,6 +419,9 @@
         <div class="panel-head"><h2>開啟密碼</h2></div>
         <p class="hint" id="lockState"></p>
         <div class="row"><button class="btn" id="changePw">更改開啟密碼</button><button class="btn" id="lockNow">立即鎖定</button></div>
+        <label class="field-label" for="autoLock" style="margin-top:14px">太久沒動自動上鎖（這台裝置）</label>
+        <select id="autoLock"></select>
+        <p class="hint">上鎖前 1 分鐘會提醒，動一下就取消。打到一半的收款、盤點會先存好，開鎖後回到原本那一頁。圖表報告的簡報模式、匯入資料時不會鎖。</p>
       </div>
 
       <div class="panel">
@@ -432,6 +442,7 @@
 </aside>
 <div class="popover" id="popover" hidden></div>
 <dialog class="dlg" id="dlg"><form method="dialog" id="dlgForm" novalidate></form></dialog>
+<div class="lock-warn" id="lockWarn" role="alert" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="js/xlsx-stream.js"></script>

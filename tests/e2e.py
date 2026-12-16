@@ -769,6 +769,53 @@ async def raw_add(b):
         await c.close()
 
 
+async def guard(b, pg, pw):
+    """2026-12-16：首頁資料到哪一天、備份提醒、太久沒動自動上鎖、小數不進位"""
+    async def unlock(q=pg, w=pw):
+        await q.wait_for_selector('#lock:not([hidden])'); await q.fill('#lockPw', w); await q.click('#lockGo'); await q.wait_for_selector('#lock[hidden]', state='attached'); await q.wait_for_timeout(200)
+    await pg.reload(); await unlock()
+    t = await pg.text_content('#homeInfo')
+    exp = await pg.evaluate("(() => { const f = (a) => { let m = 0; for (const d of a) if (d > m) m = d; return EngineMeta.dayLabel(m); }; return [f(window.__app.E.ds.num.date), f(window.__app.BE.c.date)]; })()")
+    ok('銷售資料到' + exp[0] in t and '進貨資料到' + exp[1] in t, f'首頁：資料到哪一天 {exp}')
+    ok('還沒有紀錄' in t and await pg.locator('#homeInfo .hi.bad').count() == 1, '沒備份過 → 紅框')
+    await pg.screenshot(path=SH + '/80_home_info.png')
+    await pg.click('#homeInfo [data-act=backup]'); await dlg_fill(pg, {'pw': 'wrong'}); await pg.wait_for_function("document.querySelector('#dlgErr').textContent.includes('不正確')")
+    async with pg.expect_download() as dl: await dlg_fill(pg, {'pw': pw})
+    d = await dl.value; f = FX + '/backup_test.dvp'; await d.save_as(f)
+    await pg.wait_for_selector('#homeInfo .hi.good'); ok(d.suggested_filename.startswith('WJ備份_1') and '今天' in await pg.text_content('#homeInfo .hi.good'), f'備份：{d.suggested_filename}，首頁變成今天')
+    # 備份檔在另一台裝置可以還原，進貨資料也在
+    c2 = await b.new_context(); p2 = await c2.new_page(); await p2.goto(URL + '#data'); await p2.wait_for_timeout(300)
+    await p2.fill('#openPw', pw); await p2.set_input_files('#filePack', f); await p2.wait_for_function('window.__app.E && window.__app.BE'); await p2.wait_for_timeout(300)
+    q = '[window.__app.E.n, window.__app.BE.n, window.__app.E.ds.num.amt.reduce((a, b) => a + b, 0)]'
+    ok(await p2.evaluate(q) == await pg.evaluate(q), '用備份檔在另一台還原：銷售、進貨筆數和金額都一樣')
+    await nav(p2, 'home'); ok('從資料包開啟' in await p2.text_content('#homeInfo') and await p2.locator('#homeInfo .hi.bad').count() == 0, '剛從資料包開啟的裝置不會催備份'); await c2.close()
+    # 有修改且超過 7 天 → 紅；沒到 7 天 → 不紅
+    for days, bad in ((3, 0), (7, 1)):
+        await pg.evaluate(f"localStorage.setItem('dv.bk', JSON.stringify({{at: Date.now() - {days} * 864e5, how: 'export'}})); localStorage.setItem('dv.chg', String(Date.now()))")
+        await nav(pg, 'buy'); await nav(pg, 'home'); ok(await pg.locator('#homeInfo .hi.bad').count() == bad and f'{days} 天前' in await pg.text_content('#homeInfo'), f'{days} 天前備份、之後有修改 → {"紅框" if bad else "不紅"}')
+    # 小數：半打、半件照實顯示
+    await nav(pg, 'buyO'); await pg.wait_for_selector('#boTable tbody tr')
+    await pg.evaluate("(() => { const B = window.__app.BE; for (let i = 0; i < B.n; i++) { B.c.qty[i] = 0.5; B.pcs[i] = 2.5; } })()")
+    await pg.click('#boTable tbody tr'); await pg.wait_for_selector('#drawer.open #bdLines tbody tr'); cells = await pg.locator('#bdLines tbody tr').first.locator('td').all_inner_texts()
+    ok(cells[4].startswith('0.5') and cells[5] == '2.5', f'進貨單的數量、件數不進位 {cells[4:6]}'); await pg.reload(); await unlock()
+    # 自動上鎖：提醒 → 動一下取消 → 超過時間上鎖，盤點打到一半的數字還在
+    await nav(pg, 'data'); ok(await pg.input_value('#autoLock') == '15', '預設 15 分鐘自動上鎖')
+    await nav(pg, 'invCount'); await pg.wait_for_selector('#icStyle'); sty = await pg.evaluate("document.querySelector('#icStyles option').value")
+    await pg.fill('#icStyle', sty); await pg.press('#icStyle', 'Tab'); await pg.wait_for_selector('#icGrid input[data-k]'); await pg.locator('#icGrid input[data-k]').first.fill('7.5')
+    await pg.evaluate('window.__idle(14.5 * 60000)'); ok(await pg.is_visible('#lockWarn') and '秒後自動上鎖' in await pg.text_content('#lockWarn'), '上鎖前 1 分鐘提醒'); await pg.screenshot(path=SH + '/81_lock_warn.png')
+    await pg.mouse.move(300, 300); await pg.mouse.move(320, 320); await pg.wait_for_timeout(100); ok(await pg.is_hidden('#lockWarn') and await pg.is_hidden('#lock'), '動一下滑鼠就取消')
+    await pg.evaluate("document.body.classList.add('presenting'); window.__idle(20 * 60000)"); await pg.wait_for_timeout(300); ok(await pg.is_hidden('#lock'), '簡報模式不鎖'); await pg.evaluate("document.body.classList.remove('presenting')")
+    async with pg.expect_navigation(): await pg.evaluate('setTimeout(() => window.__idle(15 * 60000), 50)')
+    await pg.wait_for_selector('#lock:not([hidden])'); ok('太久沒動' in await pg.text_content('#lockSub') and await pg.evaluate('!window.__app.E && !window.__app.raw && !window.__app.vault'), '超過時間：已上鎖，記憶體裡沒有資料')
+    await unlock(); await pg.wait_for_selector('#icGrid input[data-k]')
+    ok(await pg.evaluate('document.body.dataset.view') == 'invCount' and await pg.input_value('#icStyle') == sty and await pg.locator('#icGrid input[data-k]').first.input_value() == '7.5', '開鎖後回到盤點頁，打到一半的數字還在')
+    await pg.click('#icSave'); await pg.wait_for_timeout(600); ok(await pg.evaluate('window.__app.meta.inv.counts[0].q === 7.5 && !window.__app.meta.inv.draft') and '7.5' in await pg.text_content('#icHist'), '盤點 7.5 照原本的數字記錄')
+    # 睡眠後點一下：不能因為點了就重新計時
+    await pg.evaluate("localStorage.setItem('dv.autoLock', '0'); window.__idle(99 * 60000)"); await pg.wait_for_timeout(300); ok(await pg.is_hidden('#lock'), '選「不要自動上鎖」就不鎖')
+    await pg.evaluate("localStorage.setItem('dv.autoLock', '5')"); await pg.wait_for_selector('#lock:not([hidden])', timeout=8000); await unlock(); ok(True, '5 分鐘設定有效')
+    await pg.evaluate("localStorage.setItem('dv.autoLock', '15')"); await nav(pg, 'home')
+
+
 async def buy_flow(b):
     """廠商進貨：JMSINC／JMSIBK 和 JMSSAL／JMSSBK 一起選（DBF 欄名不認得 → 依範本位置對欄）、進貨分析四頁、範本格式的 Excel 加入／更新、重新開啟還在。"""
     sys.path.insert(0, HERE)
@@ -839,6 +886,7 @@ async def buy_flow(b):
         await pg.evaluate(f"localStorage.setItem('dv.look','{th}')"); await pg.reload(); await pg.fill('#lockPw', 'buy123'); await pg.click('#lockGo')
         await pg.wait_for_selector('#lock[hidden]', state='attached'); await pg.goto(URL + '#buyV'); await pg.wait_for_selector('#bvTable tbody tr'); await pg.screenshot(path=SH + f'/52_buyV_{th}.png', full_page=True)
     await pg.evaluate("localStorage.setItem('dv.look','indigo')")
+    await guard(b, pg, 'buy123')
     ok(not errs, '進貨分析沒有 JS 錯誤 ' + str(errs))
     await c.close()
     # 手機：每一頁都不能比螢幕寬

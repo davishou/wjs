@@ -1295,3 +1295,13 @@ button.sw-dot.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface
 .slip th { color: var(--sl); background: var(--surface-2); font-weight: 700; } .slip .n { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 .slip tfoot td { font-weight: 700; border-top: 2px solid var(--sl); }
 .slip-w2 { margin: 10px 0 0; color: var(--bad); font-size: .88rem; }
+
+/* 首頁：資料到哪一天、上次備份（2026-12-16） */
+.home-info { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: -14px 0 28px; } .home-info[hidden] { display: none; }
+.hi { min-width: 150px; padding: 9px 16px; text-align: center; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.hi small, .hi span { display: block; font-size: .78rem; color: var(--muted); } .hi b { display: block; font-size: 1.08rem; font-variant-numeric: tabular-nums; }
+button.hi { cursor: pointer; } button.hi:hover { border-color: var(--line-strong); }
+.hi.good b { color: var(--good); } .hi.warn b { color: var(--warn); }
+.hi.bad { border: 2px solid var(--bad); } .hi.bad b, .hi.bad span { color: var(--bad); }
+@media (max-width: 760px) { .home-info { display: grid; grid-template-columns: 1fr 1fr; margin: 0 0 18px; } .hi { min-width: 0; padding: 8px 6px; } }
+.lock-warn { position: fixed; z-index: 200; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 24px); padding: 12px 20px; border-radius: 10px; background: #a61e1e; color: #fff; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,.3); } .lock-warn[hidden] { display: none; }
